@@ -1,7 +1,4 @@
 from django.db import models
-
-# Create your models here.
-from django.db import models
 from django.contrib.auth.models import User
 
 
@@ -46,6 +43,40 @@ class Donation(models.Model):
         default="Available"
     )
 
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.item_name
+
+
+# YOUR DONATION IMAGE API
+class CapturedImage(models.Model):
+    image = models.ImageField(upload_to="donation_images/")
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return str(self.image)
+
+
+# YOUR DONATION ITEM API
+class DonationItem(models.Model):
+    item_name = models.CharField(max_length=100)
+    quantity = models.IntegerField()
+    confidence_score = models.FloatField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.item_name
+
+
+# YOUR DONATION CART API
+class DonationCart(models.Model):
+    item_name = models.CharField(max_length=100)
+    quantity = models.IntegerField()
+    status = models.CharField(
+        max_length=50,
+        default="Pending"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
