@@ -28,11 +28,19 @@ function Login() {
     setLoading(true);
 
     try {
-      const response = await api.post("login/", formData);
+      const response = await api.post("accounts/login/", {
+        username: formData.email,
+        password: formData.password,
+        user_type: role.toUpperCase(),
+      });
 
-      localStorage.setItem("user_type", response.data.user_type || role);
-      localStorage.setItem("user_name", response.data.name || response.data.ngo_name || "");
-      localStorage.setItem("token", response.data.token || "");
+      localStorage.setItem("user_type", (response.data.user_type || role).toLowerCase());
+      localStorage.setItem(
+        "user_name",
+        response.data.name || response.data.username || response.data.ngo_name || ""
+      );
+      localStorage.setItem("token", response.data.access || "");
+      localStorage.setItem("refresh", response.data.refresh || "");
 
       navigate("/dashboard");
     } catch (err) {

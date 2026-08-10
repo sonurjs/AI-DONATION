@@ -6,6 +6,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .serializers import RegisterSerializer, LoginSerializer
 from donor.models import Donor
+from django.db import IntegrityError
 
 
 # -----------------------------
@@ -56,6 +57,9 @@ def login(request):
             "user_type": user_type,
 
             "username": user.username,
+            # For donors include a readable name; for NGOs include ngo_name
+            "name": user.get_full_name() or user.username,
+            "ngo_name": getattr(getattr(user, 'ngo', None), 'ngo_name', None),
 
             "access": str(refresh.access_token),
 
@@ -84,6 +88,7 @@ def profile(request):
     if user_type == "DONOR":
 
         try:
+            donor = Donor.objects.get(user=request.user)
 
             return Response({
                 "user_type": "DONOR",
@@ -98,7 +103,7 @@ def profile(request):
                 "registered_at": donor.registered_at,
             })
 
-        except:
+        except Donor.DoesNotExist:
             return Response(
                 {"message": "Donor profile not found."},
                 status=404
@@ -133,6 +138,48 @@ def profile(request):
                 status=404
             )
 
+    # If user_type is missing, infer the model from related objects.
+    if not user_type:
+        try:
+            donor = Donor.objects.get(user=request.user)
+            return Response({
+                "user_type": "DONOR",
+                "username": request.user.username,
+                "email": request.user.email,
+                "phone_number": donor.phone_number,
+                "language_preference": donor.language_preference,
+                "address": donor.address,
+                "city": donor.city,
+                "state": donor.state,
+                "pincode": donor.pincode,
+                "registered_at": donor.registered_at,
+            })
+        except Donor.DoesNotExist:
+            try:
+                ngo = request.user.ngo
+                return Response({
+                    "user_type": "NGO",
+                    "username": request.user.username,
+                    "email": request.user.email,
+                    "ngo_name": ngo.ngo_name,
+                    "description": ngo.description,
+                    "registration_number": ngo.registration_number,
+                    "phone_number": ngo.phone_number,
+                    "website_link": ngo.website_link,
+                    "address": ngo.address,
+                    "city": ngo.city,
+                    "state": ngo.state,
+                    "pincode": ngo.pincode,
+                    "language": ngo.language,
+                    "status": ngo.status,
+                    "registered_at": ngo.registered_at,
+                })
+            except Exception:
+                return Response(
+                    {"message": "Profile not found."},
+                    status=404
+                )
+
     return Response(
         {"message": "Invalid user type."},
         status=400
@@ -145,6 +192,15 @@ def profile(request):
 def update_profile(request):
 
     donor = Donor.objects.get(user=request.user)
+
+    # Allow updating username and email
+    new_username = request.data.get("username", None)
+    if new_username:
+        try:
+            request.user.username = new_username
+            request.user.save()
+        except IntegrityError:
+            return Response({"message": "Username already taken."}, status=400)
 
     request.user.email = request.data.get(
         "email",

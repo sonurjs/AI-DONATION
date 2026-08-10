@@ -50,31 +50,32 @@ function Register() {
 
     try {
       if (role === "ngo") {
-        await api.post("ngo/register/", {
-          user_type: "ngo",
+        await api.post("ngos/register/", {
+          username: formData.email_id,
+          email: formData.email_id,
+          password: formData.password,
+          confirm_password: formData.confirm_password,
           ngo_name: formData.ngo_name,
           description: formData.description,
-          registration_no: formData.registration_no,
-          email_id: formData.email_id,
-          phone_no: formData.phone_no,
+          registration_number: formData.registration_no,
+          phone_number: formData.phone_no,
           website_link: formData.website_link,
           address: formData.address,
           state: formData.state,
           city: formData.city,
           pincode: formData.pincode,
           language: formData.language,
-          password: formData.password,
         });
 
         alert("NGO registered successfully. Your account is pending approval.");
         navigate("/login?role=ngo");
       } else {
-        await api.post("register/", {
-          user_type: "donor",
-          name: formData.name,
+        await api.post("accounts/register/", {
+          username: formData.email,
           email: formData.email,
-          phone_number: formData.phone_number,
           password: formData.password,
+          confirm_password: formData.confirm_password,
+          phone_number: formData.phone_number,
           language_preference: formData.language_preference,
           address: formData.address,
           city: formData.city,

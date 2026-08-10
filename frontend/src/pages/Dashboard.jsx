@@ -82,12 +82,22 @@ function Dashboard() {
   const fallbackName = localStorage.getItem("user_name") || (userType === "ngo" ? "NGO Partner" : "Donor");
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeSection, setActiveSection] = useState("profile");
+  const [activeSection, setActiveSection] = useState("dashboard");
   const [cartItems, setCartItems] = useState([]);
   const [uploadPreview, setUploadPreview] = useState("");
   const [uploadFileName, setUploadFileName] = useState("");
   const [uploadForm, setUploadForm] = useState(DEFAULT_UPLOAD_FORM);
   const [uploadStatus, setUploadStatus] = useState("No file uploaded yet");
+  const [settingsForm, setSettingsForm] = useState({
+    name: "",
+    email: "",
+    phone_number: "",
+    language_preference: "",
+    city: "",
+    state: "",
+    address: "",
+    pincode: "",
+  });
 
   useEffect(() => {
     const storedCart = localStorage.getItem("donation_cart");
@@ -123,21 +133,27 @@ function Dashboard() {
       }
 
       try {
-        const response = await api.get("profile/", {
+        const response = await api.get("accounts/profile/", {
           headers: {
-            Authorization: `Token ${token}`,
+            Authorization: `Bearer ${token}`,
+          },
+          params: {
+            user_type: userType.toUpperCase(),
           },
         });
 
         setProfile({
-          name: response.data.name || fallbackName,
+          username: response.data.username || null,
+          name: response.data.name || response.data.username || fallbackName,
           email: response.data.email || "N/A",
           phone_number: response.data.phone_number || "N/A",
           city: response.data.city || "N/A",
           state: response.data.state || "N/A",
-          status: response.data.is_active ? "Active" : "Inactive",
+          address: response.data.address || "",
+          pincode: response.data.pincode || "",
+          status: response.data.status || (userType === "ngo" ? "Pending approval" : "Active"),
           language_preference: response.data.language_preference || "English",
-section        });
+        });
       } catch {
         setProfile({
           name: fallbackName,
@@ -157,6 +173,21 @@ section        });
   }, [fallbackName, userType]);
 
   useEffect(() => {
+    if (profile) {
+      setSettingsForm({
+        name: profile.username || profile.name || "",
+        email: profile.email || "",
+        phone_number: profile.phone_number || "",
+        language_preference: profile.language_preference || "English",
+        city: profile.city || "",
+        state: profile.state || "",
+        address: profile.address || "",
+        pincode: profile.pincode || "",
+      });
+    }
+  }, [profile]);
+
+  useEffect(() => {
     return () => {
       if (uploadPreview) {
         URL.revokeObjectURL(uploadPreview);
@@ -165,7 +196,7 @@ section        });
   }, [uploadPreview]);
 
   const initials = useMemo(() => {
-    const name = profile?.name || fallbackName;
+    const name = profile?.username || profile?.name || fallbackName;
     return name
       .split(" ")
       .filter(Boolean)
@@ -193,16 +224,60 @@ section        });
     }
 
     const nextPreview = URL.createObjectURL(file);
-    const detected = detectItemDetails(file.name);
-
     setUploadPreview(nextPreview);
     setUploadFileName(file.name);
-    setUploadStatus(`AI detected ${detected.itemName.toLowerCase()} from ${file.name}`);
-    setUploadForm((current) => ({
-      ...current,
-      ...detected,
-      notes: detected.notes,
-    }));
+
+    const token = localStorage.getItem('token');
+
+    const callBackendDetect = async () => {
+      if (!token) return null;
+      try {
+        const form = new FormData();
+        form.append('file', file);
+
+        setUploadStatus('Detecting object (server)...');
+
+        const resp = await api.post('donations/detect/', form, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'multipart/form-data',
+          },
+        });
+
+        if (resp?.data?.primary) {
+          const p = resp.data.primary;
+          const detectedPayload = {
+            itemName: p.name || 'Donation item',
+            category: p.name && /food|rice|meal/.test(p.name.toLowerCase()) ? 'Food' : 'General',
+            quantity: '1',
+            condition: 'Good',
+            estimatedValue: String(p.estimated_value || ''),
+            suggestedNgo: '',
+            notes: `Detected ${p.name} (${(p.confidence*100).toFixed(1)}% confidence)`,
+          };
+
+          setUploadStatus(`AI detected ${detectedPayload.itemName.toLowerCase()} from ${file.name}`);
+          setUploadForm((current) => ({ ...current, ...detectedPayload }));
+          return detectedPayload;
+        }
+
+        setUploadStatus('No confident detection from server.');
+        return null;
+      } catch (err) {
+        console.error('detection error', err);
+        setUploadStatus('Server detection failed, using local heuristic.');
+        return null;
+      }
+    };
+
+    // try server detection, fall back to local helper
+    callBackendDetect().then((detected) => {
+      if (!detected) {
+        const localDetected = detectItemDetails(file.name);
+        setUploadStatus(`AI detected ${localDetected.itemName.toLowerCase()} from ${file.name}`);
+        setUploadForm((current) => ({ ...current, ...localDetected, notes: localDetected.notes }));
+      }
+    });
     setActiveSection("upload");
   };
 
@@ -239,6 +314,55 @@ section        });
 
   const removeCartItem = (id) => {
     setCartItems((current) => current.filter((item) => item.id !== id));
+  };
+
+  const handleSaveSettings = async () => {
+    const token = localStorage.getItem('token');
+    if (!token) {
+      alert('You must be logged in to save settings');
+      return;
+    }
+
+    try {
+      const payload = {
+        username: settingsForm.name,
+        email: settingsForm.email,
+        phone_number: settingsForm.phone_number,
+        language_preference: settingsForm.language_preference,
+        address: settingsForm.address || '',
+        city: settingsForm.city,
+        state: settingsForm.state,
+        pincode: settingsForm.pincode || '',
+      };
+
+      setLoading(true);
+
+      await api.put('accounts/update-profile/', payload, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      // reflect saved values in profile state and localStorage
+      const updated = {
+        ...profile,
+        username: settingsForm.name || profile.username,
+        name: settingsForm.name || profile.name,
+        email: settingsForm.email || profile.email,
+        phone_number: settingsForm.phone_number || profile.phone_number,
+        language_preference: settingsForm.language_preference || profile.language_preference,
+        city: settingsForm.city || profile.city,
+        state: settingsForm.state || profile.state,
+      };
+
+      setProfile(updated);
+      if (updated.username) localStorage.setItem('user_name', updated.username);
+
+      alert('Settings saved successfully');
+    } catch (err) {
+      console.error('save settings error', err);
+      alert('Failed to save settings');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -311,7 +435,7 @@ Donation Dashboard
 
 <h3 className="font-semibold">
 
-{profile?.name || fallbackName}
+{profile?.username || profile?.name || fallbackName}
 
 </h3>
 
@@ -393,35 +517,13 @@ activeSection===key
 </aside>
 
 <main className="ml-[260px] pt-24 px-8 pb-8 bg-slate-100 min-h-screen">
-    <section className="w-full rounded-3xl bg-gradient-to-br from-[#1b263b] via-[#334862] to-[#4c6482] px-10 py-10 text-white shadow-xl">        
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs font-bold uppercase tracking-[0.16em] text-[#f0c06a]">
-              🤖 {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
-            </div>
-            <h1 className="mt-4 text-3xl font-black leading-tight tracking-tight sm:text-4xl">
-              Wlcome, <span className="text-[#e2b96f]">{(profile?.name || fallbackName).split(" ")[0]}</span> 🎉
-            </h1>
-            <p className="mt-2 max-w-2xl text-white/75">
-              {userType === "ngo"
-                ? "Your NGO account is ready. If your status is pending, an admin will approve it shortly."
-                : "Track your donations, upload item images for AI detection, and add confirmed details to your cart."}
-            </p>
-            <div className="mt-5 flex flex-wrap gap-3">
-              <button
-                onClick={() => setActiveSection("upload")}
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#e2b96f] px-5 py-3 text-sm font-bold text-[#1b263b] transition hover:bg-[#d9aa53]"
-              >
-                <Camera size={16} />
-                Upload Image
-              </button>
-              <button
-                onClick={() => setActiveSection("cart")}
-                className="inline-flex items-center gap-2 rounded-2xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/15"
-              >
-                <ShoppingCart size={16} />
-                View Cart
-              </button>
-            </div>
-          </section>
+          {activeSection === "dashboard" && (
+            <section className="grid gap-6 lg:grid-cols-3">
+              <StatCard title="Donations" value="41" icon={<Heart size={24} />} />
+              <StatCard title="Cart Items" value={cartItems.length.toString()} icon={<ShoppingCart size={24} />} />
+              <StatCard title="AI Matches" value="96%" icon={<Sparkles size={24} />} />
+            </section>
+          )}
 
           {activeSection === "profile" && (
 <div className="grid grid-cols-2 gap-6">           
@@ -439,6 +541,8 @@ activeSection===key
                   <ProfileCard label="Status" value={profile?.status || (userType === "ngo" ? "Pending approval" : "Active")} />
                   <ProfileCard label="City" value={profile?.city || "N/A"} />
                   <ProfileCard label="State" value={profile?.state || "N/A"} />
+                  <ProfileCard label="Address" value={profile?.address || "N/A"} />
+                  <ProfileCard label="Pincode" value={profile?.pincode || "N/A"} />
                 </div>
               </section>
 
@@ -667,12 +771,24 @@ activeSection===key
 
           {activeSection === "settings" && (
             <section className="max-w-2xl rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
-              <h2 className="text-xl font-extrabold text-[#1b263b]">Account settings</h2>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <ProfileCard label="Name" value={profile?.name || fallbackName} />
-                <ProfileCard label="Email" value={profile?.email || "N/A"} />
-                <ProfileCard label="Phone" value={profile?.phone_number || "N/A"} />
-                <ProfileCard label="Language" value={profile?.language_preference || "English"} />
+                <div className="flex items-center justify-between">
+                <h2 className="text-xl font-extrabold text-[#1b263b]">Account settings</h2>
+                <button
+                  onClick={handleSaveSettings}
+                  className="rounded-2xl bg-[#1b263b] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#23304a]"
+                >
+                  {loading ? 'Saving...' : 'Save changes'}
+                </button>
+                </div>
+              <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                <InputField label="Full name" value={settingsForm.name} onChange={(value) => setSettingsForm((current) => ({ ...current, name: value }))} placeholder="Name" />
+                <InputField label="Email" value={settingsForm.email} onChange={(value) => setSettingsForm((current) => ({ ...current, email: value }))} placeholder="Email" />
+                <InputField label="Phone" value={settingsForm.phone_number} onChange={(value) => setSettingsForm((current) => ({ ...current, phone_number: value }))} placeholder="Phone" />
+                <InputField label="Language" value={settingsForm.language_preference} onChange={(value) => setSettingsForm((current) => ({ ...current, language_preference: value }))} placeholder="Language" />
+                <InputField label="City" value={settingsForm.city} onChange={(value) => setSettingsForm((current) => ({ ...current, city: value }))} placeholder="City" />
+                <InputField label="State" value={settingsForm.state} onChange={(value) => setSettingsForm((current) => ({ ...current, state: value }))} placeholder="State" />
+                <InputField label="Address" value={settingsForm.address} onChange={(value) => setSettingsForm((current) => ({ ...current, address: value }))} placeholder="Address" />
+                <InputField label="Pincode" value={settingsForm.pincode} onChange={(value) => setSettingsForm((current) => ({ ...current, pincode: value }))} placeholder="Pincode" />
               </div>
             </section>
           )}
@@ -810,6 +926,20 @@ function Metric({ label, value }) {
     <div className="rounded-2xl bg-[#f7f9fc] p-4 text-center">
       <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</div>
       <div className="mt-1 text-xl font-black text-[#1b263b]">{value}</div>
+    </div>
+  );
+}
+
+function StatCard({ title, value, icon }) {
+  return (
+    <div className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-400">{title}</p>
+          <h3 className="mt-3 text-3xl font-black text-[#1b263b]">{value}</h3>
+        </div>
+        <div className="rounded-2xl bg-[#e2b96f]/15 p-3 text-[#1b263b]">{icon}</div>
+      </div>
     </div>
   );
 }

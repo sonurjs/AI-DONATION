@@ -149,16 +149,40 @@ class RegisterSerializer(serializers.ModelSerializer):
 # ==========================================
 class LoginSerializer(serializers.Serializer):
 
-    username = serializers.CharField()
+    username = serializers.CharField(required=False, allow_blank=True)
+    email = serializers.EmailField(required=False, allow_blank=True)
     password = serializers.CharField(write_only=True)
     user_type = serializers.CharField()
 
     def validate(self, data):
 
-        user = authenticate(
-            username=data["username"],
-            password=data["password"]
-        )
+        username = data.get("username") or ""
+        email = data.get("email") or ""
+        password = data["password"]
+
+        user = None
+
+        if username:
+            user = authenticate(
+                username=username,
+                password=password
+            )
+
+        if user is None and email:
+            email_user = User.objects.filter(email__iexact=email).first()
+            if email_user is not None:
+                user = authenticate(
+                    username=email_user.username,
+                    password=password
+                )
+
+        if user is None and username:
+            email_user = User.objects.filter(email__iexact=username).first()
+            if email_user is not None:
+                user = authenticate(
+                    username=email_user.username,
+                    password=password
+                )
 
         if user is None:
             raise serializers.ValidationError(

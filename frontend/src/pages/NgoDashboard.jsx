@@ -136,11 +136,13 @@ export default function NgoDashboard() {
       try{
 
         const response=
-        await api.get("profile/",{
+        await api.get("accounts/profile/",{
 
           headers:{
-            Authorization:`Token ${token}`,
+            Authorization:`Bearer ${token}`,
           },
+
+          params: { user_type: 'NGO' },
 
         });
 
