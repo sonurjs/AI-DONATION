@@ -1,52 +1,59 @@
 from django.db import models
-
-# Create your models here.
-from django.db import models
 from django.contrib.auth.models import User
 
 
+class Item(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    category = models.CharField(max_length=100)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.category})"
+
+
 class Donation(models.Model):
-
-    CATEGORY_CHOICES = [
-        ("Food", "Food"),
-        ("Clothes", "Clothes"),
-        ("Books", "Books"),
-        ("Medicine", "Medicine"),
-        ("Money", "Money"),
-        ("Other", "Other"),
-    ]
-
-    STATUS_CHOICES = [
-        ("Available", "Available"),
-        ("Matched", "Matched"),
-        ("Completed", "Completed"),
-    ]
-
-    donor = models.ForeignKey(
+    user = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
-        related_name="donations"
+        null=True,
+        blank=True
     )
 
-    item_name = models.CharField(max_length=200)
-    category = models.CharField(max_length=50, choices=CATEGORY_CHOICES)
-    quantity = models.PositiveIntegerField()
-    description = models.TextField()
+    item = models.ForeignKey(
+        Item,
+        on_delete=models.CASCADE,
+        related_name="donations",
+        null=True,
+        blank=True
+    )
 
-    pickup_address = models.TextField()
-    city = models.CharField(max_length=100)
-    state = models.CharField(max_length=100)
-    pincode = models.CharField(max_length=6)
+    quantity = models.PositiveIntegerField(default=1)
+    quantity_remaining = models.PositiveIntegerField(default=1)
 
-    expiry_date = models.DateField(null=True, blank=True)
-
-    status = models.CharField(
-        max_length=20,
-        choices=STATUS_CHOICES,
-        default="Available"
+    image = models.ImageField(
+        upload_to="donations/",
+        null=True,
+        blank=True
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return self.item_name
+        return f"Donation {self.id} - {self.item.name if self.item else 'No Item'}"
+
+
+class DetectedObject(models.Model):
+    donation = models.ForeignKey(
+        Donation,
+        on_delete=models.CASCADE,
+        related_name="detected_objects"
+    )
+
+    object_name = models.CharField(max_length=100)
+
+    quantity = models.IntegerField(default=1)
+
+    confidence = models.FloatField(default=0)
+
+    def __str__(self):
+        return self.object_name

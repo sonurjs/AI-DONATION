@@ -1,190 +1,343 @@
-from django.shortcuts import render
+import os
+import tempfile
 
-# Create your views here.
+from django.core.files import File
+from django.contrib.auth.models import User
+from django.db import transaction
+
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 
-from .models import Donation
-from .serializers import DonationSerializer
-import tempfile
-import os
-from django.conf import settings
+from .models import Donation, DetectedObject, Item
+from .detection_service import process_detection
 
-try:
-    import cv2
-    import numpy as np
-except Exception:
-    cv2 = None
-    np = None
+# ============================================================
+# NORMALIZATION MAP FOR AI DETECTION TO CENTRAL CATALOG
+# ============================================================
+NORMALIZATION_MAP = {
+    "blanket": "Blanket",
+    "blankets": "Blanket",
+    "shirt": "Shirt",
+    "shirts": "Shirt",
+    "t-shirt": "T-Shirt",
+    "tshirt": "T-Shirt",
+    "t-shirts": "T-Shirt",
+    "pants": "Pants",
+    "pant": "Pants",
+    "jeans": "Jeans",
+    "dress": "Dress",
+    "dresses": "Dress",
+    "saree": "Dress",
+    "sarees": "Dress",
+    "jacket": "Jacket",
+    "jackets": "Jacket",
+    "sweater": "Sweater",
+    "sweaters": "Sweater",
+    "coat": "Coat",
+    "coats": "Coat",
+    
+    "book": "Book",
+    "books": "Book",
+    "notebook": "Notebook",
+    "notebooks": "Notebook",
+    "textbook": "Textbook",
+    "textbooks": "Textbook",
+    "pen": "Pen",
+    "pens": "Pen",
+    "pencil": "Pencil",
+    "pencils": "Pencil",
+    "school bag": "School Bag",
+    "schoolbag": "School Bag",
+    
+    "rice": "Rice",
+    "wheat": "Wheat",
+    "pulses": "Pulses",
+    "pulse": "Pulses",
+    "flour": "Flour",
+    "cooking oil": "Cooking Oil",
+    "oil": "Cooking Oil",
+    "sugar": "Sugar",
+    "groceries": "Groceries",
+    "grocery": "Groceries",
+    
+    "medicine": "Medicine",
+    "medicines": "Medicine",
+    "first aid kit": "First Aid Kit",
+    "first aid": "First Aid Kit",
+    "first-aid": "First Aid Kit",
+    "toothbrush": "Toothbrush",
+    "toothbrushes": "Toothbrush",
+    "medical kit": "Medical Kit",
+    
+    "shoes": "Shoes",
+    "shoe": "Shoes",
+    "sneakers": "Shoes",
+    "boots": "Shoes",
+    "slippers": "Slippers",
+    "slipper": "Slippers",
+    "sandals": "Sandals",
+    "sandal": "Sandals",
+    
+    "backpack": "Backpack",
+    "backpacks": "Backpack",
+    "handbag": "Handbag",
+    "handbags": "Handbag",
+    "wallet": "Wallet",
+    "wallets": "Wallet",
+}
+
+def map_detected_object_to_item(detected_name):
+    if not detected_name:
+        return None
+    normalized_name = detected_name.strip().lower()
+    
+    # 1. Try normalization map
+    mapped_name = NORMALIZATION_MAP.get(normalized_name)
+    if mapped_name:
+        try:
+            return Item.objects.get(name=mapped_name)
+        except Item.DoesNotExist:
+            pass
+            
+    # 2. Try exact case-insensitive match in DB
+    try:
+        return Item.objects.get(name__iexact=normalized_name)
+    except Item.DoesNotExist:
+        pass
+        
+    # 3. Try substring match in DB
+    try:
+        return Item.objects.filter(name__icontains=normalized_name).first()
+    except:
+        return None
 
 
-# -----------------------------
-# Create Donation
-# -----------------------------
-@api_view(['POST'])
+# ============================================================
+# CREATE / CONFIRM DONATION
+# ============================================================
+
+@api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def create_donation(request):
+    donation_id = request.data.get("donation_id")
+    item_id = request.data.get("item")
+    quantity_str = request.data.get("quantity", "1")
+    
+    try:
+        quantity = int(quantity_str)
+        if quantity <= 0:
+            raise ValueError
+    except ValueError:
+        return Response(
+            {"success": False, "message": "Quantity must be a positive integer."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+        
+    if not item_id:
+        return Response(
+            {"success": False, "message": "Item ID is required."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+        
+    try:
+        item = Item.objects.get(id=item_id)
+    except Item.DoesNotExist:
+        return Response(
+            {"success": False, "message": "Item does not exist in catalog."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+        
+    with transaction.atomic():
+        if donation_id:
+            # Update existing donation from detection flow
+            try:
+                donation = Donation.objects.get(id=donation_id, user=request.user)
+                donation.item = item
+                donation.quantity = quantity
+                donation.quantity_remaining = quantity
+                donation.save()
+            except Donation.DoesNotExist:
+                return Response(
+                    {"success": False, "message": "Donation record not found."},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+        else:
+            # Create new manual donation
+            uploaded_file = request.FILES.get("image")
+            donation = Donation.objects.create(
+                user=request.user,
+                item=item,
+                quantity=quantity,
+                quantity_remaining=quantity,
+                image=uploaded_file
+            )
+            
+        # Support Mode 2: Auto matching
+        mode = request.data.get("mode", "donor")  # 'donor' (Mode 1) or 'auto' (Mode 2)
+        match_details = None
+        
+        if mode == "auto":
+            from matching.views import trigger_auto_match
+            match_details = trigger_auto_match(donation)
+            
+    return Response(
+        {
+            "success": True,
+            "message": "Donation submitted successfully.",
+            "donation_id": donation.id,
+            "matched": match_details is not None,
+            "match_details": match_details
+        },
+        status=status.HTTP_201_CREATED
+    )
 
-    serializer = DonationSerializer(data=request.data)
 
-    if serializer.is_valid():
+# ============================================================
+# DETECT DONATION OBJECTS
+# ============================================================
 
-        serializer.save(donor=request.user)
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def detect_donation(request):
+    uploaded_file = request.FILES.get("file")
+
+    if not uploaded_file:
+        return Response(
+            {
+                "success": False,
+                "message": "No image uploaded.",
+                "instruction": "Use form-data field 'file'."
+            },
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    file_extension = os.path.splitext(uploaded_file.name)[1]
+    tmp_fd, tmp_path = tempfile.mkstemp(suffix=file_extension)
+
+    try:
+        with os.fdopen(tmp_fd, "wb") as temp_file:
+            for chunk in uploaded_file.chunks():
+                temp_file.write(chunk)
+
+        result = process_detection(tmp_path)
+
+        if not result["success"]:
+            return Response(
+                {
+                    "success": False,
+                    "model_used": "none",
+                    "objects": [],
+                    "message": result.get("message", "Unable to confidently identify the donated item. Please enter the item manually.")
+                },
+                status=status.HTTP_200_OK
+            )
+
+        with open(tmp_path, "rb") as image_file:
+            donation = Donation.objects.create(user=request.user)
+            donation.image.save(uploaded_file.name, File(image_file), save=True)
+
+        mapped_objects = []
+        for obj in result["objects"]:
+            item = map_detected_object_to_item(obj["object_name"])
+            
+            # Save raw object info to DB
+            DetectedObject.objects.create(
+                donation=donation,
+                object_name=obj["object_name"],
+                quantity=obj["quantity"],
+                confidence=obj["confidence"]
+            )
+            
+            mapped_objects.append({
+                "object_name": obj["object_name"],
+                "quantity": obj["quantity"],
+                "confidence": obj["confidence"],
+                "category": item.category if item else obj["category"],
+                "item_id": item.id if item else None,
+                "item_name": item.name if item else None
+            })
 
         return Response(
             {
-                "message": "Donation Created Successfully"
+                "success": True,
+                "model_used": result["model_used"],
+                "donation_id": donation.id,
+                "objects": mapped_objects
             },
-            status=status.HTTP_201_CREATED
+            status=status.HTTP_200_OK
         )
 
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST
-    )
-
-
-# -----------------------------
-# View My Donations
-# -----------------------------
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def my_donations(request):
-
-    donations = Donation.objects.filter(donor=request.user)
-
-    serializer = DonationSerializer(
-        donations,
-        many=True
-    )
-
-    return Response(serializer.data)
-
-
-# -----------------------------
-# Detect donation item (image -> object detection)
-# -----------------------------
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def detect_donation(request):
-    """Accepts an image file in 'file' form field and returns detected object(s)
-
-    Requires YOLOv4 files to be available under <BASE_DIR>/yolo/
-    - yolov4.cfg
-    - yolov4.weights
-    - coco.names
-
-    If OpenCV is not installed or model files are missing, returns helpful errors.
-    """
-    if cv2 is None or np is None:
-        return Response({"message": "OpenCV (cv2) or numpy not available on server."}, status=500)
-
-    uploaded = request.FILES.get('file')
-    if not uploaded:
-        return Response({"message": "No file uploaded (use form field 'file')"}, status=400)
-
-    yolo_dir = os.path.join(settings.BASE_DIR, 'yolo')
-    cfg_path = os.path.join(yolo_dir, 'yolov4.cfg')
-    weights_path = os.path.join(yolo_dir, 'yolov4.weights')
-    names_path = os.path.join(yolo_dir, 'coco.names')
-
-    missing = [p for p in (cfg_path, weights_path, names_path) if not os.path.exists(p)]
-    if missing:
-        return Response({"message": "Missing YOLO files", "missing": missing}, status=500)
-
-    # save upload to temp file
-    tmp_fd, tmp_path = tempfile.mkstemp(suffix=os.path.splitext(uploaded.name)[1])
-    try:
-        with os.fdopen(tmp_fd, 'wb') as f:
-            for chunk in uploaded.chunks():
-                f.write(chunk)
-
-        # load model
-        net = cv2.dnn.readNetFromDarknet(cfg_path, weights_path)
-        net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
-        net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
-
-        with open(names_path, 'r') as fh:
-            classes = [c.strip() for c in fh.readlines() if c.strip()]
-
-        image = cv2.imdecode(np.fromfile(tmp_path, dtype=np.uint8), cv2.IMREAD_COLOR)
-        if image is None:
-            # fallback to standard open
-            image = cv2.imread(tmp_path)
-
-        (H, W) = image.shape[:2]
-
-        # create blob and perform a forward pass
-        blob = cv2.dnn.blobFromImage(image, 1/255.0, (416, 416), swapRB=True, crop=False)
-        net.setInput(blob)
-        ln = [net.getLayerNames()[i[0]-1] for i in net.getUnconnectedOutLayers()]
-
-        layerOutputs = net.forward(ln)
-
-        boxes = []
-        confidences = []
-        classIDs = []
-
-        for output in layerOutputs:
-            for detection in output:
-                scores = detection[5:]
-                classID = int(np.argmax(scores))
-                confidence = float(scores[classID])
-                if confidence > 0.35:
-                    box = detection[0:4] * np.array([W, H, W, H])
-                    (centerX, centerY, width, height) = box.astype('int')
-                    x = int(centerX - (width / 2))
-                    y = int(centerY - (height / 2))
-                    boxes.append([x, y, int(width), int(height)])
-                    confidences.append(float(confidence))
-                    classIDs.append(classID)
-
-        idxs = cv2.dnn.NMSBoxes(boxes, confidences, 0.35, 0.3)
-
-        detections = []
-        if len(idxs) > 0:
-            for i in idxs.flatten():
-                cls = classes[classIDs[i]]
-                conf = confidences[i]
-                x, y, w, h = boxes[i]
-                detections.append({
-                    "class": cls,
-                    "confidence": round(float(conf), 3),
-                    "bbox": {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
-                })
-
-        # simple mapping from class to estimated value
-        VALUE_MAP = {
-            'person': 0,
-            'bottle': 100,
-            'book': 200,
-            'cup': 50,
-            'cell phone': 500,
-            'laptop': 2000,
-            'potted plant': 150,
-            'knife': 50,
-        }
-
-        # choose top detection
-        if detections:
-            top = max(detections, key=lambda d: d['confidence'])
-            cls_name = top['class']
-            est_value = VALUE_MAP.get(cls_name.lower(), 400)
-            return Response({
-                "detected": detections,
-                "primary": {
-                    "name": cls_name,
-                    "confidence": top['confidence'],
-                    "bbox": top['bbox'],
-                    "estimated_value": est_value,
-                }
-            })
-
-        return Response({"detected": [], "message": "No confident detections"})
+    except Exception as e:
+        return Response(
+            {
+                "success": False,
+                "message": "Object detection failed.",
+                "error": str(e)
+            },
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
     finally:
         try:
             os.remove(tmp_path)
         except Exception:
             pass
+
+
+# ============================================================
+# VIEW MY DONATIONS
+# ============================================================
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def my_donations(request):
+    donations = Donation.objects.filter(
+        user=request.user
+    ).select_related('item').prefetch_related('matches', 'matches__ngo_request__ngo').order_by('-created_at')
+
+    result = []
+    for donation in donations:
+        matches = []
+        for match in donation.matches.all():
+            matches.append({
+                "match_id": match.id,
+                "ngo_name": match.ngo_request.ngo.ngo_name,
+                "matched_quantity": match.matched_quantity,
+                "status": match.status,
+                "pickup_time": match.pickup_time,
+                "pickup_confirmed": match.pickup_confirmed,
+                "created_at": match.created_at
+            })
+
+        result.append({
+            "donation_id": donation.id,
+            "item_id": donation.item.id if donation.item else None,
+            "item_name": donation.item.name if donation.item else "Unknown",
+            "category": donation.item.category if donation.item else "General",
+            "quantity": donation.quantity,
+            "quantity_remaining": donation.quantity_remaining,
+            "image": request.build_absolute_uri(donation.image.url) if donation.image else None,
+            "created_at": donation.created_at,
+            "matches": matches
+        })
+
+    return Response(result, status=status.HTTP_200_OK)
+
+
+# ============================================================
+# LIST CATALOG ITEMS
+# ============================================================
+
+@api_view(["GET"])
+def list_items(request):
+    items = Item.objects.filter(is_active=True).order_by('category', 'name')
+    result = [
+        {
+            "id": item.id,
+            "name": item.name,
+            "category": item.category
+        }
+        for item in items
+    ]
+    return Response(result, status=status.HTTP_200_OK)

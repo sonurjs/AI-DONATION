@@ -42,7 +42,12 @@ function Login() {
       localStorage.setItem("token", response.data.access || "");
       localStorage.setItem("refresh", response.data.refresh || "");
 
-      navigate("/dashboard");
+      const userType = (response.data.user_type || role).toLowerCase();
+      if (userType === "ngo") {
+        navigate("/ngo-dashboard");
+      } else {
+        navigate("/dashboard");
+      }
     } catch (err) {
       alert(err.response?.data?.error || "Invalid credentials");
     }

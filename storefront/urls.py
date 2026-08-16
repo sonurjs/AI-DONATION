@@ -5,6 +5,8 @@ from rest_framework_simplejwt.views import (
     TokenRefreshView,
 )
 
+from donation import views as donation_views
+
 urlpatterns = [
     path('admin/', admin.site.urls),
 
@@ -22,8 +24,8 @@ urlpatterns = [
     path('api/ngos/', include('ngos.urls')),
 
     # Matching
-    #path('api/matching/', include('matching.urls')),
+    path('api/matching/', include('matching.urls')),
 
-    # Notifications
-    #path('api/notifications/', include('notifications.urls')),
+    # Central Item Catalog
+    path('api/items/', donation_views.list_items, name='list-items'),
 ]

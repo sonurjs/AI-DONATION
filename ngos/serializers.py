@@ -68,3 +68,109 @@ class NGORegisterSerializer(serializers.ModelSerializer):
         )
 
         return ngo
+
+
+from .models import NGORequest
+from donation.models import Item
+
+class NGORequestSerializer(serializers.ModelSerializer):
+    item_name = serializers.CharField(required=False, allow_null=True)
+    category = serializers.CharField(required=False, allow_blank=True)
+
+    class Meta:
+        model = NGORequest
+        fields = [
+            'id',
+            'item',
+            'item_name',
+            'category',
+            'quantity_required',
+            'quantity_fulfilled',
+            'quantity_remaining',
+            'urgency',
+            'description',
+            'needed_by',
+            'location',
+            'status',
+            'created_at'
+        ]
+        read_only_fields = ['id', 'status', 'created_at', 'quantity_fulfilled', 'quantity_remaining']
+
+    def create(self, validated_data):
+        item = validated_data.get('item')
+        item_name = validated_data.get('item_name')
+
+        if not item and item_name:
+            # Try to map the string to a catalog Item
+            normalized = item_name.strip()
+            # Try exact case-insensitive match
+            try:
+                item = Item.objects.get(name__iexact=normalized)
+                validated_data['item'] = item
+                validated_data['item_name'] = item_name
+            except Item.DoesNotExist:
+                # Try plural strip
+                if normalized.lower().endswith('s'):
+                    try:
+                        item = Item.objects.get(name__iexact=normalized[:-1])
+                        validated_data['item'] = item
+                        validated_data['item_name'] = item_name
+                    except Item.DoesNotExist:
+                        validated_data['item_name'] = item_name
+                else:
+                    validated_data['item_name'] = item_name
+        elif item:
+            if not item_name:
+                validated_data['item_name'] = item.name
+
+        # Populate category
+        category = validated_data.get('category')
+        if item and not category:
+            validated_data['category'] = item.category
+        elif not category:
+            validated_data['category'] = 'Other'
+
+        # Initialize quantities
+        validated_data['quantity_remaining'] = validated_data.get('quantity_required', 0)
+        validated_data['quantity_fulfilled'] = 0
+
+        return super().create(validated_data)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.item:
+            data['item_name'] = instance.item.name
+        else:
+            data['item_name'] = instance.item_name
+        return data
+
+
+class ApprovedNGOSerializer(serializers.ModelSerializer):
+    active_requests = serializers.SerializerMethodField()
+
+    class Meta:
+        model = NGO
+        fields = [
+            'id',
+            'ngo_name',
+            'picture',
+            'description',
+            'registration_number',
+            'phone_number',
+            'website_link',
+            'address',
+            'city',
+            'state',
+            'pincode',
+            'language',
+            'status',
+            'active_requests',
+        ]
+
+    def get_active_requests(self, obj):
+        requests = NGORequest.objects.filter(
+            ngo=obj,
+            quantity_remaining__gt=0,
+            status__in=["Pending", "Matched"]
+        ).order_by('-created_at')
+        return NGORequestSerializer(requests, many=True).data

@@ -5,8 +5,8 @@ from rest_framework import status
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate
 
-from .serializers import NGORegisterSerializer
-from .models import NGO
+from .serializers import NGORegisterSerializer, NGORequestSerializer, ApprovedNGOSerializer
+from .models import NGO, NGORequest
 
 
 @api_view(['POST'])
@@ -43,8 +43,25 @@ def login(request):
     if user is None:
         return Response(
             {"message": "Invalid username or password"},
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
+
+    # If the user is staff/superuser allow login regardless of NGO status
+    if not (user.is_staff or user.is_superuser):
+        # Ensure this user has an NGO profile and that it is approved
+        try:
+            ngo_profile = user.ngo
+        except NGO.DoesNotExist:
+            return Response(
+                {"message": "Account is not registered as an NGO."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if ngo_profile.status != "Approved":
+            return Response(
+                {"message": "NGO account not approved yet. Please wait for admin approval."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
     refresh = RefreshToken.for_user(user)
 
@@ -123,3 +140,120 @@ def update_profile(request):
     return Response({
         "message": "NGO Profile Updated Successfully"
     })
+
+
+from django.db import transaction
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def create_request(request):
+    try:
+        ngo = request.user.ngo
+    except NGO.DoesNotExist:
+        return Response(
+            {"message": "NGO profile not found."},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    if request.method == 'GET':
+        requests = NGORequest.objects.filter(ngo=ngo).order_by('-created_at')
+        serializer = NGORequestSerializer(requests, many=True)
+        return Response(serializer.data)
+
+    # POST logic
+    if ngo.status != "Approved":
+        return Response(
+            {"message": "NGO account is not approved."},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    serializer = NGORequestSerializer(data=request.data)
+    if serializer.is_valid():
+        item = serializer.validated_data.get('item')
+        category = serializer.validated_data.get('category')
+        
+        # Populate category from selected catalog Item
+        if item and not category:
+            category = item.category
+            
+        request_obj = serializer.save(
+            ngo=ngo,
+            category=category or "Other",
+            status="Pending",
+            quantity_remaining=serializer.validated_data.get('quantity_required', 0),
+            quantity_fulfilled=0
+        )
+        return Response(
+            NGORequestSerializer(request_obj).data,
+            status=status.HTTP_201_CREATED
+        )
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def my_requests(request):
+    try:
+        ngo = request.user.ngo
+    except NGO.DoesNotExist:
+        return Response(
+            {"message": "NGO profile not found."},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    requests = NGORequest.objects.filter(ngo=ngo).order_by('-created_at')
+    serializer = NGORequestSerializer(requests, many=True)
+    return Response(serializer.data)
+
+
+@api_view(['GET', 'PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def request_detail(request, pk):
+    try:
+        ngo_request = NGORequest.objects.get(id=pk, ngo__user=request.user)
+    except NGORequest.DoesNotExist:
+        return Response(
+            {"message": "NGO request not found."},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    if request.method == 'GET':
+        serializer = NGORequestSerializer(ngo_request)
+        return Response(serializer.data)
+
+    elif request.method == 'PUT':
+        # Used for cancelling request or updates
+        new_status = request.data.get("status")
+        if new_status and new_status == "Cancelled":
+            with transaction.atomic():
+                ngo_request.status = "Cancelled"
+                ngo_request.save()
+                
+                # Cancel active matches and restore donor remaining quantities
+                active_matches = ngo_request.matches.filter(status__in=["Matched", "Pickup Pending", "Pickup Confirmed"])
+                for match in active_matches:
+                    match.status = "Cancelled"
+                    match.save()
+                    
+                    donation = match.donation
+                    donation.quantity_remaining += match.matched_quantity
+                    donation.save()
+            return Response({"message": "Request cancelled successfully and quantities restored."})
+
+        serializer = NGORequestSerializer(ngo_request, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    elif request.method == 'DELETE':
+        ngo_request.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def list_approved_ngos(request):
+    ngos = NGO.objects.filter(status="Approved", user__isnull=False).distinct()
+    serializer = ApprovedNGOSerializer(ngos, many=True)
+    return Response(serializer.data)

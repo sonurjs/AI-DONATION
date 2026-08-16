@@ -50,21 +50,18 @@ def login(request):
 
         refresh = RefreshToken.for_user(user)
 
+        name = user.get_full_name() or user.username
+        if user_type == "NGO":
+            name = getattr(getattr(user, 'ngo', None), 'ngo_name', name)
+
         return Response({
-
             "message": "Login Successful",
-
             "user_type": user_type,
-
             "username": user.username,
-            # For donors include a readable name; for NGOs include ngo_name
-            "name": user.get_full_name() or user.username,
+            "name": name,
             "ngo_name": getattr(getattr(user, 'ngo', None), 'ngo_name', None),
-
             "access": str(refresh.access_token),
-
             "refresh": str(refresh)
-
         })
 
     return Response(
@@ -117,6 +114,7 @@ def profile(request):
             return Response({
                 "user_type": "NGO",
                 "username": request.user.username,
+                "name": ngo.ngo_name,
                 "email": request.user.email,
                 "ngo_name": ngo.ngo_name,
                 "description": ngo.description,
@@ -160,6 +158,7 @@ def profile(request):
                 return Response({
                     "user_type": "NGO",
                     "username": request.user.username,
+                    "name": ngo.ngo_name,
                     "email": request.user.email,
                     "ngo_name": ngo.ngo_name,
                     "description": ngo.description,
