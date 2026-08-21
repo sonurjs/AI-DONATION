@@ -213,12 +213,17 @@ def process_detection(image_path):
         )
 
         # Only accept RT-DETR if confidence >= 70%
+        # AND the detected object is actually a recognizable
+        # donation item (not a random COCO class like "hot dog").
         valid_rtdetr = [
             detection
             for detection in rtdetr_detections
             if float(
                 detection["confidence"]
             ) >= PRIMARY_CONFIDENCE_THRESHOLD
+            and map_class_to_category(
+                detection["object_name"]
+            ) != "General"
         ]
 
         if valid_rtdetr:
@@ -242,7 +247,8 @@ def process_detection(image_path):
 
         print(
             "RT-DETR result is below "
-            "confidence threshold."
+            "confidence threshold or not "
+            "a recognizable donation item."
         )
 
         print(
@@ -277,12 +283,16 @@ def process_detection(image_path):
             yolo_detections
         )
 
+        # Same fix applied here: confidence AND a real category.
         valid_yolo = [
             detection
             for detection in yolo_detections
             if float(
                 detection["confidence"]
             ) >= SECONDARY_CONFIDENCE_THRESHOLD
+            and map_class_to_category(
+                detection["object_name"]
+            ) != "General"
         ]
 
         if valid_yolo:
@@ -306,7 +316,7 @@ def process_detection(image_path):
 
         print(
             "YOLO did not produce a "
-            "confident detection."
+            "confident, recognizable detection."
         )
 
     except Exception as e:
