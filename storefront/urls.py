@@ -26,6 +26,9 @@ urlpatterns = [
     # Matching
     path('api/matching/', include('matching.urls')),
 
+    # Notifications
+    path('api/notifications/', include('notifications.urls')),
+
     # Central Item Catalog
     path('api/items/', donation_views.list_items, name='list-items'),
 ]

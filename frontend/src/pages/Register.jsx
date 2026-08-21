@@ -11,6 +11,13 @@ function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState({ show: false, message: "", type: "success" });
+
+  const triggerToast = (message, type = "success") => {
+    setToast({ show: true, message, type });
+    setTimeout(() => setToast(prev => ({ ...prev, show: false })), 4000);
+  };
+
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -42,7 +49,7 @@ function Register() {
     e.preventDefault();
 
     if (formData.password !== formData.confirm_password) {
-      alert("Passwords do not match.");
+      triggerToast("Passwords do not match.", "error");
       return;
     }
 
@@ -67,8 +74,8 @@ function Register() {
           language: formData.language,
         });
 
-        alert("NGO registered successfully. Your account is pending approval.");
-        navigate("/login?role=ngo");
+        triggerToast("NGO registered successfully. Your account is pending approval.");
+        setTimeout(() => navigate("/login?role=ngo"), 1500);
       } else {
         await api.post("accounts/register/", {
           username: formData.email,
@@ -83,13 +90,13 @@ function Register() {
           pincode: formData.pincode,
         });
 
-        alert("Registration Successful!");
-        navigate("/login?role=donor");
+        triggerToast("Registration Successful!");
+        setTimeout(() => navigate("/login?role=donor"), 1500);
       }
     } catch (err) {
       const errors = err.response?.data;
       const firstError = errors ? Object.values(errors)[0] : null;
-      alert(Array.isArray(firstError) ? firstError[0] : err.response?.data?.message || "Registration Failed");
+      triggerToast(Array.isArray(firstError) ? firstError[0] : err.response?.data?.message || "Registration Failed", "error");
     }
 
     setLoading(false);
@@ -237,6 +244,18 @@ function Register() {
           </div>
         </div>
       </div>
+
+      {/* Professional Toast Popup */}
+      {toast.show && (
+        <div className={`fixed bottom-6 right-6 px-5 py-3.5 rounded-2xl shadow-2xl z-50 flex items-center gap-2.5 border text-xs font-bold transition-all duration-300 animate-slideUp text-white ${
+          toast.type === "error"
+            ? "bg-rose-600 border-rose-500"
+            : "bg-slate-900 border-slate-800"
+        }`}>
+          <span>{toast.type === "error" ? "❌" : "✨"}</span>
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }

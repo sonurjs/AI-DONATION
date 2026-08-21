@@ -183,6 +183,14 @@ def create_request(request):
             quantity_remaining=serializer.validated_data.get('quantity_required', 0),
             quantity_fulfilled=0
         )
+
+        # Trigger notification
+        try:
+            from notifications.services import notify_ngo_request_created
+            notify_ngo_request_created(request_obj)
+        except Exception as e:
+            print("Notification trigger failed:", str(e))
+
         return Response(
             NGORequestSerializer(request_obj).data,
             status=status.HTTP_201_CREATED

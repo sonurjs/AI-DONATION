@@ -186,3 +186,112 @@ Confidence must be between 0.0 and 1.0.
         )
 
         return []
+
+
+def normalize_objects_with_llm(detected_names):
+    from donation.models import Item
+    import json
+    
+    catalog_items = [
+        {"id": item.id, "name": item.name, "category": item.category}
+        for item in Item.objects.filter(is_active=True)
+    ]
+    
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        print("Gemini Error: GEMINI_API_KEY is not set.")
+        return {}
+
+    try:
+        client = genai.Client(api_key=api_key)
+        
+        prompt = f"""
+You are a mapping assistant for a donation management system.
+We have a controlled catalog of donation items:
+{json.dumps(catalog_items)}
+
+Your task is to map each of the detected objects below to the best matching catalog item.
+Detected objects:
+{json.dumps(detected_names)}
+
+Rules:
+1. For each detected object, find the single best matching catalog item (case-insensitive, handling plural/singular, suffixes, or synonyms, e.g. "books" -> "Book", "shoes" -> "Shoes", "notebook" -> "Notebook", "t-shirt" -> "T-Shirt").
+2. If a detected object does not match any catalog item, map it to null (mapped_name = null, item_id = null, category = null).
+3. Do NOT invent new catalog items.
+4. Do not include confidence or quantity.
+
+Return ONLY JSON in this format:
+{{
+    "mappings": [
+        {{
+            "detected_name": "books",
+            "mapped_name": "Book",
+            "item_id": 10,
+            "category": "Education"
+        }}
+    ]
+}}
+"""
+
+        response = client.models.generate_content(
+            model=MODEL_NAME,
+            contents=[prompt],
+            config=types.GenerateContentConfig(
+                temperature=0,
+                response_mime_type="application/json"
+            )
+        )
+        
+        content = response.text
+        print("Gemini normalization raw response:")
+        print(content)
+        
+        parsed = json.loads(content)
+        mappings = parsed.get("mappings", [])
+        
+        result_map = {}
+        for m in mappings:
+            det_name = m.get("detected_name")
+            mapped_name = m.get("mapped_name")
+            item_id = m.get("item_id")
+            category = m.get("category")
+            if det_name and mapped_name and item_id:
+                result_map[det_name.lower()] = {
+                    "item_name": mapped_name,
+                    "item_id": int(item_id),
+                    "category": category
+                }
+        return result_map
+
+    except Exception as e:
+        print(f"Gemini Normalization Error: {e}")
+        return {}
+
+
+def fallback_local_normalization(detected_names):
+    from donation.models import Item
+    result_map = {}
+    catalog = Item.objects.filter(is_active=True)
+    for det_name in detected_names:
+        normalized = det_name.strip().lower()
+        # Try exact match first
+        best_match = None
+        for item in catalog:
+            item_lower = item.name.lower()
+            if normalized == item_lower or normalized == item_lower + "s" or normalized + "s" == item_lower:
+                best_match = item
+                break
+        if not best_match:
+            # Try substring match
+            for item in catalog:
+                item_lower = item.name.lower()
+                if item_lower in normalized or normalized in item_lower:
+                    best_match = item
+                    break
+        if best_match:
+            result_map[det_name.lower()] = {
+                "item_name": best_match.name,
+                "item_id": best_match.id,
+                "category": best_match.category
+            }
+    return result_map

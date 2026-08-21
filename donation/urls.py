@@ -23,4 +23,16 @@ urlpatterns = [
         name="my-donations"
     ),
 
+    path(
+        "<int:donation_id>/delete/",
+        views.delete_donation,
+        name="delete-donation"
+    ),
+
+    path(
+        "<int:donation_id>/update/",
+        views.update_donation_quantity,
+        name="update-donation"
+    ),
+
 ]

@@ -103,18 +103,18 @@ def get_yolo_model():
 # RT-DETR OBJECT DETECTION
 # ============================================================
 
-def detect_image_with_rtdetr(image_path):
+def detect_image_with_rtdetr(image_path, conf=0.50):
 
     model = get_rtdetr_model()
 
     print(
         f"Running RT-DETR with confidence "
-        f"threshold: {RTDETR_CONFIDENCE_THRESHOLD}"
+        f"threshold: {conf}"
     )
 
     results = model(
         str(image_path),
-        conf=RTDETR_CONFIDENCE_THRESHOLD
+        conf=conf
     )
 
     detections = []
@@ -182,18 +182,18 @@ def detect_image_with_rtdetr(image_path):
 # YOLO OBJECT DETECTION
 # ============================================================
 
-def detect_image_with_yolo(image_path):
+def detect_image_with_yolo(image_path, conf=0.50):
 
     model = get_yolo_model()
 
     print(
         f"Running YOLO with confidence "
-        f"threshold: {YOLO_CONFIDENCE_THRESHOLD}"
+        f"threshold: {conf}"
     )
 
     results = model(
         str(image_path),
-        conf=YOLO_CONFIDENCE_THRESHOLD
+        conf=conf
     )
 
     detections = []

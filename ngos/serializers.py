@@ -76,6 +76,7 @@ from donation.models import Item
 class NGORequestSerializer(serializers.ModelSerializer):
     item_name = serializers.CharField(required=False, allow_null=True)
     category = serializers.CharField(required=False, allow_blank=True)
+    unit = serializers.SerializerMethodField()
 
     class Meta:
         model = NGORequest
@@ -87,6 +88,7 @@ class NGORequestSerializer(serializers.ModelSerializer):
             'quantity_required',
             'quantity_fulfilled',
             'quantity_remaining',
+            'unit',
             'urgency',
             'description',
             'needed_by',
@@ -94,7 +96,12 @@ class NGORequestSerializer(serializers.ModelSerializer):
             'status',
             'created_at'
         ]
-        read_only_fields = ['id', 'status', 'created_at', 'quantity_fulfilled', 'quantity_remaining']
+        read_only_fields = ['id', 'status', 'created_at', 'quantity_fulfilled', 'quantity_remaining', 'unit']
+
+    def get_unit(self, obj):
+        if obj.item:
+            return obj.item.default_unit
+        return "unit"
 
     def create(self, validated_data):
         item = validated_data.get('item')

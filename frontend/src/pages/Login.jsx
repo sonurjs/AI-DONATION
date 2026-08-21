@@ -14,6 +14,12 @@ function Login() {
     password: "",
   });
   const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState({ show: false, message: "", type: "success" });
+
+  const triggerToast = (message, type = "success") => {
+    setToast({ show: true, message, type });
+    setTimeout(() => setToast(prev => ({ ...prev, show: false })), 4000);
+  };
 
   const handleChange = (e) => {
     setFormData({
@@ -49,7 +55,7 @@ function Login() {
         navigate("/dashboard");
       }
     } catch (err) {
-      alert(err.response?.data?.error || "Invalid credentials");
+      triggerToast(err.response?.data?.error || "Invalid credentials", "error");
     }
 
     setLoading(false);
@@ -141,6 +147,18 @@ function Login() {
           </div>
         </div>
       </div>
+
+      {/* Professional Toast Popup */}
+      {toast.show && (
+        <div className={`fixed bottom-6 right-6 px-5 py-3.5 rounded-2xl shadow-2xl z-50 flex items-center gap-2.5 border text-xs font-bold transition-all duration-300 animate-slideUp text-white ${
+          toast.type === "error"
+            ? "bg-rose-600 border-rose-500"
+            : "bg-slate-900 border-slate-800"
+        }`}>
+          <span>{toast.type === "error" ? "❌" : "✨"}</span>
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }

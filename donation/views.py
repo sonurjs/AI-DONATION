@@ -121,74 +121,123 @@ def map_detected_object_to_item(detected_name):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def create_donation(request):
-    donation_id = request.data.get("donation_id")
-    item_id = request.data.get("item")
-    quantity_str = request.data.get("quantity", "1")
-    
-    try:
-        quantity = int(quantity_str)
-        if quantity <= 0:
-            raise ValueError
-    except ValueError:
-        return Response(
-            {"success": False, "message": "Quantity must be a positive integer."},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-        
-    if not item_id:
-        return Response(
-            {"success": False, "message": "Item ID is required."},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-        
-    try:
-        item = Item.objects.get(id=item_id)
-    except Item.DoesNotExist:
-        return Response(
-            {"success": False, "message": "Item does not exist in catalog."},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-        
-    with transaction.atomic():
-        if donation_id:
-            # Update existing donation from detection flow
-            try:
-                donation = Donation.objects.get(id=donation_id, user=request.user)
-                donation.item = item
-                donation.quantity = quantity
-                donation.quantity_remaining = quantity
-                donation.save()
-            except Donation.DoesNotExist:
-                return Response(
-                    {"success": False, "message": "Donation record not found."},
-                    status=status.HTTP_404_NOT_FOUND
-                )
+    items_data = []
+    global_mode = "donor"
+    global_donation_id = None
+
+    if isinstance(request.data, list):
+        items_data = request.data
+    elif isinstance(request.data, dict):
+        if "items" in request.data:
+            items_data = request.data["items"]
+            global_mode = request.data.get("mode", "donor")
+            global_donation_id = request.data.get("donation_id")
         else:
-            # Create new manual donation
-            uploaded_file = request.FILES.get("image")
-            donation = Donation.objects.create(
-                user=request.user,
-                item=item,
-                quantity=quantity,
-                quantity_remaining=quantity,
-                image=uploaded_file
-            )
+            items_data = [request.data]
+    else:
+        return Response(
+            {"success": False, "message": "Invalid donation data format."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if not items_data:
+        return Response(
+            {"success": False, "message": "No donation data provided."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    created_donations_info = []
+
+    with transaction.atomic():
+        first_donation = None
+        for idx, item_data in enumerate(items_data):
+            donation_id = item_data.get("donation_id") or (global_donation_id if idx == 0 else None)
+            item_id = item_data.get("item")
+            mode = item_data.get("mode") or global_mode
             
-        # Support Mode 2: Auto matching
-        mode = request.data.get("mode", "donor")  # 'donor' (Mode 1) or 'auto' (Mode 2)
-        match_details = None
-        
-        if mode == "auto":
-            from matching.views import trigger_auto_match
-            match_details = trigger_auto_match(donation)
-            
+            try:
+                quantity = int(item_data.get("quantity", 1))
+            except (ValueError, TypeError):
+                return Response(
+                    {"success": False, "message": "Invalid quantity."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if not item_id:
+                return Response(
+                    {"success": False, "message": "Item ID is required."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+                
+            try:
+                item_obj = Item.objects.get(id=item_id)
+            except Item.DoesNotExist:
+                return Response(
+                    {"success": False, "message": f"Catalog item ID {item_id} does not exist."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if donation_id:
+                # Update existing donation from detection flow
+                try:
+                    donation = Donation.objects.get(id=donation_id, user=request.user)
+                    donation.item = item_obj
+                    donation.quantity = quantity
+                    donation.quantity_remaining = quantity
+                    donation.save()
+                except Donation.DoesNotExist:
+                    return Response(
+                        {"success": False, "message": "Donation record not found."},
+                        status=status.HTTP_404_NOT_FOUND
+                    )
+            else:
+                # Create new donation
+                # If subsequent donation item, reuse the first donation's image
+                image_file = None
+                if idx > 0 and first_donation and first_donation.image:
+                    image_file = first_donation.image
+                else:
+                    image_file = request.FILES.get("image")
+                    
+                donation = Donation.objects.create(
+                    user=request.user,
+                    item=item_obj,
+                    quantity=quantity,
+                    quantity_remaining=quantity,
+                    image=image_file
+                )
+
+            if idx == 0:
+                first_donation = donation
+
+            # Trigger notification
+            try:
+                from notifications.services import notify_donation_submitted
+                notify_donation_submitted(donation)
+            except Exception as e:
+                print("Notification trigger failed:", str(e))
+
+            # Trigger auto matching
+            match_details = None
+            if mode == "auto":
+                from matching.views import trigger_auto_match
+                match_details = trigger_auto_match(donation)
+
+            created_donations_info.append({
+                "donation_id": donation.id,
+                "item_name": item_obj.name,
+                "quantity": quantity,
+                "matched": match_details is not None
+            })
+
+    first_donation_info = created_donations_info[0] if created_donations_info else {}
     return Response(
         {
             "success": True,
             "message": "Donation submitted successfully.",
-            "donation_id": donation.id,
-            "matched": match_details is not None,
-            "match_details": match_details
+            "donations": created_donations_info,
+            "donation_id": first_donation_info.get("donation_id"),
+            "matched": first_donation_info.get("matched", False)
         },
         status=status.HTTP_201_CREATED
     )
@@ -240,8 +289,6 @@ def detect_donation(request):
 
         mapped_objects = []
         for obj in result["objects"]:
-            item = map_detected_object_to_item(obj["object_name"])
-            
             # Save raw object info to DB
             DetectedObject.objects.create(
                 donation=donation,
@@ -250,13 +297,22 @@ def detect_donation(request):
                 confidence=obj["confidence"]
             )
             
+            default_unit = "unit"
+            if obj.get("item_id"):
+                try:
+                    item_obj = Item.objects.get(id=obj["item_id"])
+                    default_unit = item_obj.default_unit
+                except Item.DoesNotExist:
+                    pass
+
             mapped_objects.append({
                 "object_name": obj["object_name"],
                 "quantity": obj["quantity"],
                 "confidence": obj["confidence"],
-                "category": item.category if item else obj["category"],
-                "item_id": item.id if item else None,
-                "item_name": item.name if item else None
+                "category": obj["category"],
+                "item_id": obj["item_id"],
+                "item_name": obj["object_name"],
+                "default_unit": default_unit
             })
 
         return Response(
@@ -307,16 +363,19 @@ def my_donations(request):
                 "status": match.status,
                 "pickup_time": match.pickup_time,
                 "pickup_confirmed": match.pickup_confirmed,
-                "created_at": match.created_at
+                "created_at": match.created_at,
+                "unit": match.donation.item.default_unit if match.donation and match.donation.item else "unit"
             })
 
         result.append({
+            "id": donation.id,
             "donation_id": donation.id,
             "item_id": donation.item.id if donation.item else None,
             "item_name": donation.item.name if donation.item else "Unknown",
             "category": donation.item.category if donation.item else "General",
             "quantity": donation.quantity,
             "quantity_remaining": donation.quantity_remaining,
+            "unit": donation.item.default_unit if donation.item else "unit",
             "image": request.build_absolute_uri(donation.image.url) if donation.image else None,
             "created_at": donation.created_at,
             "matches": matches
@@ -336,8 +395,74 @@ def list_items(request):
         {
             "id": item.id,
             "name": item.name,
-            "category": item.category
+            "category": item.category,
+            "default_unit": item.default_unit
         }
         for item in items
     ]
-    return Response(result, status=status.HTTP_200_OK)
+    return Response(result, status=status.HTTP_200_OK)
+
+
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
+def delete_donation(request, donation_id):
+    try:
+        donation = Donation.objects.get(id=donation_id)
+    except Donation.DoesNotExist:
+        return Response({"message": "Donation not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    # Verify ownership
+    if donation.user != request.user:
+        return Response({"message": "You do not have permission to delete this donation."}, status=status.HTTP_403_FORBIDDEN)
+
+    # Check remaining quantity (cannot delete if already matched)
+    if donation.quantity_remaining != donation.quantity:
+        return Response({"message": "Matched donations cannot be deleted."}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Safe to delete
+    donation.delete()
+    return Response({"message": "Donation deleted successfully"}, status=status.HTTP_200_OK)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def update_donation_quantity(request, donation_id):
+    try:
+        donation = Donation.objects.get(id=donation_id, user=request.user)
+    except Donation.DoesNotExist:
+        return Response({"message": "Donation not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    new_quantity = request.data.get("quantity")
+    if new_quantity is None:
+        return Response({"message": "Quantity is required."}, status=status.HTTP_400_BAD_REQUEST)
+        
+    try:
+        new_quantity = int(new_quantity)
+    except ValueError:
+        return Response({"message": "Invalid quantity."}, status=status.HTTP_400_BAD_REQUEST)
+        
+    if new_quantity <= 0:
+        return Response({"message": "Quantity must be greater than 0."}, status=status.HTTP_400_BAD_REQUEST)
+        
+    original = donation.quantity
+    remaining = donation.quantity_remaining
+    matched = original - remaining
+    
+    if new_quantity < matched:
+        return Response(
+            {"message": f"Cannot reduce quantity below matched quantity ({matched})."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+        
+    # Update quantity & quantity_remaining
+    donation.quantity = new_quantity
+    donation.quantity_remaining = new_quantity - matched
+    donation.save()
+    
+    return Response({
+        "success": True,
+        "message": "Donation updated successfully.",
+        "quantity": donation.quantity,
+        "quantity_remaining": donation.quantity_remaining
+    }, status=status.HTTP_200_OK)
+

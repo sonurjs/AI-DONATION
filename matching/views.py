@@ -29,9 +29,10 @@ def trigger_auto_match(donation):
         output_field=IntegerField(),
     )
 
-    # Find active requests for the same item
+    # Find active requests for the same item from Approved NGOs
     ngo_requests = NGORequest.objects.filter(
         item=donation.item,
+        ngo__status="Approved",
         quantity_remaining__gt=0,
         status__in=['Pending', 'Matched']
     ).annotate(
@@ -51,6 +52,10 @@ def trigger_auto_match(donation):
             if donation.quantity_remaining <= 0:
                 break
             if req.quantity_remaining <= 0:
+                continue
+
+            # Verify item and unit compatibility
+            if donation.item != req.item or donation.item.default_unit != req.item.default_unit:
                 continue
 
             matched_qty = min(donation.quantity_remaining, req.quantity_remaining)
@@ -77,6 +82,13 @@ def trigger_auto_match(donation):
                 else:
                     req.status = "Matched"
                 req.save()
+
+                # Trigger notification
+                try:
+                    from notifications.services import notify_match_created
+                    notify_match_created(match)
+                except Exception as e:
+                    print("Notification trigger failed:", str(e))
 
                 matches_made.append(DonationMatchSerializer(match).data)
 
@@ -111,6 +123,7 @@ def find_matches(request):
 
     ngo_requests = NGORequest.objects.filter(
         item=donation.item,
+        ngo__status="Approved",
         quantity_remaining__gt=0,
         status__in=['Pending', 'Matched']
     ).annotate(
@@ -119,6 +132,10 @@ def find_matches(request):
 
     result = []
     for req in ngo_requests:
+        # Verify item and unit compatibility
+        if donation.item != req.item or donation.item.default_unit != req.item.default_unit:
+            continue
+
         matchable_qty = min(donation.quantity_remaining, req.quantity_remaining)
         result.append({
             "ngo_request_id": req.id,
@@ -129,6 +146,7 @@ def find_matches(request):
             "quantity_remaining": req.quantity_remaining,
             "quantity_fulfilled": req.quantity_fulfilled,
             "matchable_quantity": matchable_qty,
+            "unit": req.item.default_unit if req.item else "unit",
             "created_at": req.created_at
         })
 
@@ -163,6 +181,16 @@ def confirm_match(request):
     if req.quantity_remaining <= 0 or req.status in ["Fulfilled", "Cancelled"]:
         return Response({"message": "NGO request has already been fulfilled or cancelled."}, status=status.HTTP_400_BAD_REQUEST)
 
+    if req.ngo.status != "Approved":
+        return Response({"message": "NGO account is not approved."}, status=status.HTTP_403_FORBIDDEN)
+
+    if donation.item_id != req.item_id:
+        return Response({"message": "Cannot match different catalog items."}, status=status.HTTP_400_BAD_REQUEST)
+
+    if donation.item.default_unit != req.item.default_unit:
+        return Response({"message": "Cannot match items with incompatible units."}, status=status.HTTP_400_BAD_REQUEST)
+
+
     with transaction.atomic():
         # Select for update to prevent race conditions
         donation = Donation.objects.select_for_update().get(id=donation.id)
@@ -194,6 +222,13 @@ def confirm_match(request):
         else:
             req.status = "Matched"
         req.save()
+
+        # Trigger notification
+        try:
+            from notifications.services import notify_match_created
+            notify_match_created(match)
+        except Exception as e:
+            print("Notification trigger failed:", str(e))
 
     return Response(
         {
@@ -248,15 +283,26 @@ def confirm_pickup(request, match_id):
         return Response({"message": "Match record not found."}, status=status.HTTP_404_NOT_FOUND)
 
     pickup_time_str = request.data.get("pickup_time")
+    time_scheduled = False
     if pickup_time_str:
         try:
             match.pickup_time = timezone.datetime.fromisoformat(pickup_time_str)
+            time_scheduled = True
         except ValueError:
             return Response({"message": "Invalid ISO datetime format for pickup_time."}, status=status.HTTP_400_BAD_REQUEST)
     
     match.pickup_confirmed = True
     match.status = "Pickup Confirmed"
     match.save()
+
+    # Trigger notifications
+    try:
+        from notifications.services import notify_pickup_scheduled, notify_pickup_confirmed
+        if time_scheduled:
+            notify_pickup_scheduled(match)
+        notify_pickup_confirmed(match)
+    except Exception as e:
+        print("Notification trigger failed:", str(e))
 
     return Response(
         {

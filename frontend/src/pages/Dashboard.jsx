@@ -15,12 +15,28 @@ import {
   WandSparkles,
   ScanSearch,
   CheckCircle2,
+  BarChart3,
 } from "lucide-react";
 import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from "recharts";
 import api from "../services/api";
 import DashboardHeader from "../components/DashboardHeader";
 import DashboardSidebar from "../components/DashboardSidebar";
 import { DonationsTable, ProfileCard, Metric, StatCard, InputField, EmptyState } from "../components/DashboardWidgets";
+
+
+const UNIT_LABELS = {
+  kg: "kg",
+  gram: "g",
+  litre: "L",
+  ml: "ml",
+  unit: "unit",
+  piece: "pieces",
+  pair: "pairs",
+  packet: "packets",
+  box: "boxes",
+  strip: "strips",
+  bottle: "bottles"
+};
 
 const TREND_DATA = [
   { month: "Feb", value: 12 },
@@ -82,6 +98,7 @@ function Dashboard() {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState("dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cartItems, setCartItems] = useState([]);
   const [uploadPreview, setUploadPreview] = useState("");
   const [uploadFileName, setUploadFileName] = useState("");
@@ -97,6 +114,31 @@ function Dashboard() {
   const [potentialMatches, setPotentialMatches] = useState([]);
   const [activeDonationId, setActiveDonationId] = useState(null);
   const [matchingMode, setMatchingMode] = useState("donor");
+  const [detectedItemsList, setDetectedItemsList] = useState([]);
+
+  // Professional UX states
+  const [toast, setToast] = useState({ show: false, message: "", type: "success" });
+  const [deleteDonationId, setDeleteDonationId] = useState(null);
+
+  const triggerToast = (message, type = "success") => {
+    setToast({ show: true, message, type });
+    setTimeout(() => setToast(prev => ({ ...prev, show: false })), 4000);
+  };
+
+  const handleAddManualItem = () => {
+    setDetectedItemsList((current) => [
+      ...current,
+      {
+        id: `manual-${Date.now()}`,
+        itemId: "",
+        itemName: "",
+        category: "",
+        quantity: "1",
+        confidence: null,
+        notes: "Manually added item"
+      }
+    ]);
+  };
 
   // Dynamic approved NGO states
   const [approvedNgos, setApprovedNgos] = useState([]);
@@ -112,6 +154,30 @@ function Dashboard() {
     address: "",
     pincode: "",
   });
+
+  const donorStats = useMemo(() => {
+    let totalDonations = myDonationsList.length;
+    let availableItems = 0;
+    let matchedItems = 0;
+    let completedDonations = 0;
+
+    myDonationsList.forEach(d => {
+      const qty = parseInt(d.quantity, 10) || 0;
+      const rem = parseInt(d.quantity_remaining, 10) || 0;
+      availableItems += rem;
+      matchedItems += (qty - rem);
+      if (qty > 0 && rem === 0) {
+        completedDonations += 1;
+      }
+    });
+
+    return {
+      totalDonations,
+      availableItems,
+      matchedItems,
+      completedDonations
+    };
+  }, [myDonationsList]);
 
   const fetchItems = async () => {
     try {
@@ -157,21 +223,29 @@ function Dashboard() {
   const handleSubmitDonation = async () => {
     const token = localStorage.getItem("token");
     if (!token) {
-      alert("Please log in first.");
+      triggerToast("Please log in first.", "error");
       return;
     }
     
-    if (!uploadForm.itemId) {
-      alert("Please select a catalog item.");
+    if (detectedItemsList.length === 0) {
+      triggerToast("Please add or verify at least one item.", "error");
+      return;
+    }
+    
+    const invalidItem = detectedItemsList.find(x => !x.itemId);
+    if (invalidItem) {
+      triggerToast(`Please select a catalog item for "${invalidItem.itemName || "Unnamed Item"}".`, "error");
       return;
     }
     
     try {
       const payload = {
-        donation_id: activeDonationId,
-        item: parseInt(uploadForm.itemId, 10),
-        quantity: parseInt(uploadForm.quantity, 10) || 1,
+        items: detectedItemsList.map((item) => ({
+          item: parseInt(item.itemId, 10),
+          quantity: parseInt(item.quantity, 10) || 1
+        })),
         mode: matchingMode,
+        donation_id: activeDonationId
       };
       
       const response = await api.post("donations/create/", payload, {
@@ -179,38 +253,34 @@ function Dashboard() {
       });
       
       if (response.data.success) {
-        const submittedId = response.data.donation_id;
-        alert(response.data.message);
-        
+        triggerToast(response.data.message || "Donations submitted successfully!");
         fetchMyDonations();
         
         if (matchingMode === "auto") {
           fetchMyMatches();
           setActiveSection("matches");
         } else {
-          // Manual matching: fetch potential NGO requests for this item
-          const matchRes = await api.post("matching/find-matches/", {
-            donation_id: submittedId
-          }, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
-          
-          setPotentialMatches(matchRes.data);
-          setActiveDonationId(submittedId);
+          const firstCreated = response.data.donations?.[0];
+          if (firstCreated) {
+            const matchRes = await api.post("matching/find-matches/", {
+              donation_id: firstCreated.donation_id
+            }, {
+              headers: { Authorization: `Bearer ${token}` }
+            });
+            setPotentialMatches(matchRes.data);
+            setActiveDonationId(firstCreated.donation_id);
+          }
           setActiveSection("matches");
         }
         
-        // Reset form
         setUploadPreview("");
         setUploadFileName("");
-        setUploadForm(DEFAULT_UPLOAD_FORM);
         setUploadStatus("No file uploaded yet");
-        setDetectedItems([]);
-        setDetectionSummary("");
+        setDetectedItemsList([]);
       }
     } catch (error) {
       console.error("Failed to submit donation:", error);
-      alert("Submission failed: " + (error.response?.data?.message || error.message));
+      triggerToast("Submission failed: " + (error.response?.data?.message || error.message), "error");
     }
   };
 
@@ -225,7 +295,7 @@ function Dashboard() {
       });
       
       if (response.data.success) {
-        alert(response.data.message);
+        triggerToast(response.data.message);
         setPotentialMatches([]);
         setActiveDonationId(null);
         fetchMyMatches();
@@ -233,7 +303,7 @@ function Dashboard() {
       }
     } catch (err) {
       console.error("Match confirmation error:", err);
-      alert("Failed to confirm match: " + (err.response?.data?.message || err.message));
+      triggerToast("Failed to confirm match: " + (err.response?.data?.message || err.message), "error");
     }
   };
 
@@ -244,12 +314,69 @@ function Dashboard() {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (response.data.success) {
-        alert("Pickup confirmed successfully!");
+        triggerToast("Pickup confirmed successfully!");
         fetchMyMatches();
       }
     } catch (err) {
       console.error("Pickup confirmation error:", err);
-      alert("Failed to confirm pickup: " + (err.response?.data?.message || err.message));
+      triggerToast("Failed to confirm pickup: " + (err.response?.data?.message || err.message), "error");
+    }
+  };
+
+  const handleDeleteDonation = async (donationId) => {
+    setDeleteDonationId(donationId);
+  };
+
+  const handleFindMatchesForDonation = async (donationId) => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    try {
+      const matchRes = await api.post("matching/find-matches/", {
+        donation_id: donationId
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setPotentialMatches(matchRes.data);
+      setActiveDonationId(donationId);
+      setActiveSection("matches");
+      triggerToast("NGO requests retrieved! Choose a match below.");
+    } catch (err) {
+      console.error("Error finding matches:", err);
+      triggerToast("Failed to find matches: " + (err.response?.data?.message || err.message), "error");
+    }
+  };
+
+  const handleEditDonation = async (donation) => {
+    const matched = donation.quantity - donation.quantity_remaining;
+    const input = window.prompt(
+      `Enter new quantity for ${donation.item_name} (minimum: ${matched} since ${matched} is already matched):`, 
+      donation.quantity
+    );
+    if (input === null) return; // Cancelled
+    const val = parseInt(input, 10);
+    if (isNaN(val) || val <= 0) {
+      triggerToast("Please enter a valid positive number.", "error");
+      return;
+    }
+    if (val < matched) {
+      triggerToast(`Cannot reduce quantity below matched quantity (${matched}).`, "error");
+      return;
+    }
+
+    const token = localStorage.getItem("token");
+    try {
+      const res = await api.post(`donations/${donation.donation_id}/update/`, {
+        quantity: val
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.data.success) {
+        triggerToast(res.data.message);
+        fetchMyDonations();
+      }
+    } catch (err) {
+      console.error("Failed to update donation:", err);
+      triggerToast("Update failed: " + (err.response?.data?.message || err.message), "error");
     }
   };
 
@@ -403,9 +530,8 @@ function Dashboard() {
   }, [fallbackName, profile]);
 
   const navItems = [
-    { key: "profile", label: "Profile", icon: Users },
-    { key: "upload", label: "Upload Item", icon: Upload },
-    { key: "cart", label: `Cart (${cartItems.length})`, icon: ShoppingCart },
+    { key: "dashboard", label: "Dashboard", icon: BarChart3 },
+    { key: "upload", label: "Upload Donation", icon: Upload },
     { key: "donations", label: "My Donations", icon: Package },
     { key: "matches", label: "AI Matches", icon: Sparkles },
     { key: "ngos", label: "Find NGOs", icon: MapPin },
@@ -417,7 +543,6 @@ const handleUploadFile = async (event) => {
 
   if (!file) return;
 
-  // Remove previous preview
   if (uploadPreview) {
     URL.revokeObjectURL(uploadPreview);
   }
@@ -428,8 +553,7 @@ const handleUploadFile = async (event) => {
   setUploadFileName(file.name);
 
   setUploadStatus("Analyzing image...");
-  setDetectedItems([]);
-  setDetectionSummary("");
+  setDetectedItemsList([]);
 
   const token = localStorage.getItem("token");
 
@@ -456,114 +580,35 @@ const handleUploadFile = async (event) => {
     console.log("AI DETECTION RESPONSE:", response.data);
 
     const data = response.data;
-
     const objects = data?.objects || [];
-    const modelUsed = data?.model_used || "Unknown";
 
     if (data?.success && objects.length > 0) {
-
-      // Store all detected objects
-      setDetectedItems(
-        objects.map((item) => ({
-          name: item.item_name || item.object_name,
-          count: item.quantity || 1,
-          confidence: item.confidence || 0,
-        }))
-      );
-
-      // Summary
-      const summary = objects
-        .map(
-          (item) =>
-            `${item.quantity || 1}× ${item.item_name || item.object_name}`
-        )
-        .join(", ");
-
-      setDetectionSummary(summary);
-
-      // Primary object
-      const primaryItem = objects[0];
-
-      const itemName = primaryItem.item_name || primaryItem.object_name;
-      const itemId = String(primaryItem.item_id || "");
-      const quantity = String(primaryItem.quantity || 1);
-      const category = primaryItem.category || mapDetectedClassToCategory(primaryItem.object_name);
-
+      const mappedList = objects.map((item, idx) => ({
+        id: `det-${Date.now()}-${idx}`,
+        itemId: item.item_id ? String(item.item_id) : "",
+        itemName: item.item_name || item.object_name,
+        category: item.category || "General",
+        quantity: String(item.quantity || 1),
+        confidence: item.confidence || 0,
+        notes: `Detected with ${Math.round((item.confidence || 0) * 100)}% confidence`
+      }));
+      
+      setDetectedItemsList(mappedList);
+      setUploadStatus(`Detected ${objects.length} items.`);
       setActiveDonationId(data.donation_id);
-
-      // Update form using REAL AI result
-      setUploadForm((current) => ({
-        ...current,
-        itemId: itemId,
-        itemName: itemName,
-        category: category,
-        quantity: quantity,
-        condition: current.condition || "Good",
-        suggestedNgo: "",
-        notes: `Detected ${summary} using ${modelUsed}.`,
-      }));
-
-      // Model status
-      if (modelUsed === "RT-DETR") {
-        setUploadStatus("Detected using RT-DETR");
-      } else if (modelUsed === "YOLO") {
-        setUploadStatus(
-          "RT-DETR failed. Detected using YOLO."
-        );
-      } else if (modelUsed === "GenAI") {
-        setUploadStatus(
-          "RT-DETR and YOLO failed. Detected using GenAI."
-        );
-      } else {
-        setUploadStatus(`Detected using ${modelUsed}`);
-      }
-
     } else {
-
-      // No detection
-      setDetectedItems([]);
-      setDetectionSummary("");
-
+      setDetectedItemsList([]);
       setUploadStatus(
-        "Unable to confidently identify the item. Please enter the details manually."
+        data.message || "No items were confidently detected. Please select item details manually."
       );
-
-      setUploadForm((current) => ({
-        ...current,
-        itemName: "",
-        category: "",
-        quantity: "1",
-        suggestedNgo: "",
-        notes:
-          "AI could not confidently identify this item. Please enter the details manually.",
-      }));
     }
 
   } catch (error) {
-
     console.error("Detection API error:", error);
-
-    console.error(
-      "Backend response:",
-      error?.response?.data
-    );
-
-    setDetectedItems([]);
-    setDetectionSummary("");
-
+    setDetectedItemsList([]);
     setUploadStatus(
       "AI detection failed. Please enter the item details manually."
     );
-
-    setUploadForm((current) => ({
-      ...current,
-      itemName: "",
-      category: "",
-      quantity: "1",
-      suggestedNgo: "",
-      notes:
-        "AI detection could not be completed. Please enter the item details manually.",
-    }));
   }
 
   setActiveSection("upload");
@@ -607,7 +652,7 @@ const handleUploadFile = async (event) => {
   const handleSaveSettings = async () => {
     const token = localStorage.getItem('token');
     if (!token) {
-      alert('You must be logged in to save settings');
+      triggerToast('You must be logged in to save settings', 'error');
       return;
     }
 
@@ -643,10 +688,10 @@ const handleUploadFile = async (event) => {
       setProfile(updated);
       if (updated.username) localStorage.setItem('user_name', updated.username);
 
-      alert('Settings saved successfully');
+      triggerToast('Settings saved successfully');
     } catch (err) {
       console.error('save settings error', err);
-      alert('Failed to save settings');
+      triggerToast('Failed to save settings', 'error');
     } finally {
       setLoading(false);
     }
@@ -659,24 +704,62 @@ const handleUploadFile = async (event) => {
 
   return (
     <div className="min-h-screen bg-[#f4f7fb]">
-      <DashboardHeader initials={initials} onLogout={handleLogout} />
+      <DashboardHeader
+        name={profile?.name || fallbackName}
+        username={profile?.username || fallbackName}
+        initials={initials}
+        subtitle={`Welcome back, ${(profile?.username || profile?.name || fallbackName).split('@')[0]} 👋`}
+        onMenuClick={() => setSidebarOpen(true)}
+        activeSection={activeSection}
+        setActiveSection={setActiveSection}
+        isNgo={false}
+      />
       <DashboardSidebar
-        profile={profile}
-        userType={userType}
         navItems={navItems}
         activeSection={activeSection}
         setActiveSection={setActiveSection}
-        initials={initials}
+        onLogout={handleLogout}
+        isOpen={sidebarOpen}
+        setIsOpen={setSidebarOpen}
       />
 
-      <main className="ml-65 pt-24 px-10 pb-8 min-h-screen bg-slate-100">
+      <main className="ml-0 md:ml-[260px] pt-24 px-4 sm:px-10 pb-8 min-h-screen bg-slate-100 transition-all duration-300">
         <div className="mx-auto max-w-7xl space-y-6">
           {activeSection === "dashboard" && (
-            <section className="grid gap-6 lg:grid-cols-3">
-              <StatCard title="Donations" value="41" icon={<Heart size={24} />} />
-              <StatCard title="Cart Items" value={cartItems.length.toString()} icon={<ShoppingCart size={24} />} />
-              <StatCard title="AI Matches" value="96%" icon={<Sparkles size={24} />} />
-            </section>
+            <div className="space-y-6 animate-fadeIn">
+              {/* Top Hero Section */}
+              <section className="rounded-3xl bg-gradient-to-br from-[#1b263b] via-[#2a3c58] to-[#4c6482] p-8 md:p-10 text-white shadow-xl relative overflow-hidden">
+                <div className="absolute right-0 top-0 h-44 w-44 rounded-full bg-white/5 blur-2xl pointer-events-none" />
+                <div className="relative z-10">
+                  <h1 className="text-3xl md:text-4xl font-black text-white">Welcome back 👋</h1>
+                  <p className="mt-2 text-sm text-slate-300 max-w-xl font-medium">
+                    "Turn unused items into meaningful support."
+                  </p>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <button
+                      onClick={() => setActiveSection("upload")}
+                      className="rounded-2xl bg-[#e2b96f] hover:bg-[#d9aa53] text-[#1b263b] px-6 py-3.5 text-sm font-extrabold shadow-lg hover:shadow-xl hover:-translate-y-0.5 transition duration-200 cursor-pointer"
+                    >
+                      Upload Donation
+                    </button>
+                    <button
+                      onClick={() => setActiveSection("ngos")}
+                      className="rounded-2xl border border-white/30 hover:border-white hover:bg-white/10 text-white px-6 py-3.5 text-sm font-semibold transition cursor-pointer"
+                    >
+                      Find NGOs
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Statistics Grid */}
+              <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard title="Total Donations" value={donorStats.totalDonations.toString()} icon={<Heart size={20} />} />
+                <StatCard title="Available Qty" value={donorStats.availableItems.toString()} icon={<Package size={20} />} />
+                <StatCard title="Matched Items" value={donorStats.matchedItems.toString()} icon={<Sparkles size={20} />} />
+                <StatCard title="Completed" value={donorStats.completedDonations.toString()} icon={<CheckCircle2 size={20} />} />
+              </section>
+            </div>
           )}
 
           {activeSection === "profile" && (
@@ -731,126 +814,193 @@ const handleUploadFile = async (event) => {
           )}
 
           {activeSection === "upload" && (
-            <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
-              <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-xl font-extrabold text-[#1b263b]">Upload donation image</h2>
-                    <p className="mt-1 text-sm text-slate-500">File upload first, camera later. You can verify every field manually.</p>
-                  </div>
-                  <Upload size={18} className="text-[#e2b96f]" />
+            <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr] animate-fadeIn">
+              {/* LEFT: Upload Donation Image */}
+              <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5 border border-slate-100 flex flex-col justify-between">
+                <div>
+                  <h2 className="text-xl font-extrabold text-[#1b263b]">Upload Donation Image</h2>
+                  <p className="mt-1 text-xs text-slate-500 font-medium">Supported formats: JPG, PNG, JPEG</p>
+
+                  <label className="mt-6 flex min-h-[300px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/50 px-6 py-8 text-center transition-all duration-200 hover:border-[#e2b96f] hover:bg-[#e2b96f]/5">
+                    {uploadPreview ? (
+                      <div className="flex w-full flex-col items-center gap-4">
+                        <img src={uploadPreview} alt="Uploaded preview" className="max-h-52 rounded-2xl object-cover shadow-md border border-slate-200" />
+                        <div className="text-xs font-bold text-slate-700 truncate max-w-xs">{uploadFileName}</div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 border border-slate-200 shadow-xs mb-4">
+                          <Camera size={22} />
+                        </div>
+                        <div className="text-sm font-black text-slate-800">Drag & drop your donation image here</div>
+                        <p className="mt-1 text-xs text-slate-400 font-semibold">or</p>
+                        <span className="mt-3 inline-block rounded-xl bg-[#1b263b] hover:bg-[#23304a] text-white px-5 py-2.5 text-xs font-bold transition">
+                          Browse Image
+                        </span>
+                      </>
+                    )}
+                    <input type="file" accept="image/*" className="hidden" onChange={handleUploadFile} />
+                  </label>
                 </div>
 
-                <label className="mt-6 flex min-h-70 cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#d7dde6] bg-[#f8fafc] px-6 text-center transition hover:border-[#e2b96f] hover:bg-[#fffaf0]">
-                  {uploadPreview ? (
-                    <div className="flex w-full flex-col items-center gap-4">
-                      <img src={uploadPreview} alt="Uploaded preview" className="max-h-44 rounded-2xl object-cover shadow-lg" />
-                      <div className="text-sm font-semibold text-[#1b263b]">{uploadFileName}</div>
+                {/* AI Detection Status Indicator */}
+                <div className="mt-6">
+                  {uploadStatus === "Analyzing image..." ? (
+                    <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-center gap-3 animate-pulse">
+                      <span className="text-amber-500">⏳</span>
+                      <div className="text-xs font-bold text-amber-800">Analyzing image & detecting donation items...</div>
                     </div>
-                  ) : (
-                    <>
-                      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#1b263b] text-white shadow-lg shadow-[#1b263b]/20">
-                        <Camera size={24} />
+                  ) : detectedItemsList.length > 0 ? (
+                    <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-start gap-3">
+                      <span className="text-emerald-500 text-base">✓</span>
+                      <div>
+                        <div className="text-xs font-black text-emerald-800">AI detection completed</div>
+                        <div className="text-[11px] text-emerald-600 font-bold mt-0.5">{detectedItemsList.length} donation items detected.</div>
                       </div>
-                      <div className="mt-4 text-lg font-bold text-[#1b263b]">Drop or choose an image</div>
-                      <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                        Upload a photo of the donation item. The system will suggest details, then you can correct them before adding to the cart.
-                      </p>
-                    </>
-                  )}
-                  <input type="file" accept="image/*" className="hidden" onChange={handleUploadFile} />
-                </label>
-
-                <div className="mt-4 rounded-2xl bg-[#f7f9fc] p-4 text-sm text-slate-600">
-                  <div className="flex items-center gap-2 font-semibold text-[#1b263b]">
-                    <ScanSearch size={15} className="text-[#e2b96f]" />
-                    AI detection status
-                  </div>
-                  <p className="mt-2">{uploadStatus}</p>
-                  {detectionSummary && (
-                    <p className="mt-2 text-sm text-slate-700">Summary: {detectionSummary}</p>
-                  )}
-                  {detectedItems.length > 0 && (
-                    <div className="mt-3 space-y-2 rounded-2xl bg-white p-3 text-xs text-slate-600">
-                      <div className="font-semibold text-slate-800">Detected items</div>
-                      {detectedItems.map((item, idx) => (
-                        <div key={idx} className="flex items-center justify-between gap-3">
-                          <span>{item.count}× {item.name}</span>
-                          <span className="text-slate-500">{Math.round((item.confidence || 0) * 100)}%</span>
-                        </div>
-                      ))}
                     </div>
-                  )}
-                  <p className="mt-2 text-xs text-slate-500">AI can be wrong sometimes, so review the details below before adding to cart.</p>
+                  ) : uploadStatus.includes("failed") || uploadStatus.includes("Unable") ? (
+                    <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 flex items-center gap-3">
+                      <span className="text-rose-500">×</span>
+                      <div className="text-xs font-bold text-rose-800">Unable to analyze image. Please try another image or add manually.</div>
+                    </div>
+                  ) : uploadStatus !== "No file uploaded yet" ? (
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex items-center gap-3">
+                      <span className="text-slate-500">ℹ️</span>
+                      <div className="text-xs font-bold text-slate-700">{uploadStatus}</div>
+                    </div>
+                  ) : null}
                 </div>
               </section>
 
-              <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
-                <div className="flex items-center justify-between">
+              {/* RIGHT: AI Detection Results */}
+              <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5 border border-slate-100">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
                   <div>
-                    <h2 className="text-xl font-extrabold text-[#1b263b]">Verify item details</h2>
-                    <p className="mt-1 text-sm text-slate-500">Edit the AI prediction manually before saving.</p>
+                    <h2 className="text-xl font-extrabold text-[#1b263b]">AI Detected Items</h2>
+                    <p className="mt-1 text-xs text-slate-500 font-medium">Verify catalog item mapping, quantities, and correct details below.</p>
                   </div>
                   <WandSparkles size={18} className="text-[#e2b96f]" />
                 </div>
 
-                <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                  <label className="block">
-                    <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Item Name *</span>
-                    <select
-                      value={uploadForm.itemId}
-                      onChange={(e) => {
-                        const selectedId = e.target.value;
-                        const selectedItem = itemsList.find(i => String(i.id) === String(selectedId));
-                        setUploadForm(current => ({
-                          ...current,
-                          itemId: selectedId,
-                          itemName: selectedItem ? selectedItem.name : "",
-                          category: selectedItem ? selectedItem.category : ""
-                        }));
-                      }}
-                      className="mt-1 w-full rounded-2xl border border-slate-200 bg-[#f7f9fc] px-4 py-3 text-sm text-[#1b263b] outline-none focus:border-[#e2b96f] focus:ring-2 focus:ring-[#e2b96f]/30 transition cursor-pointer"
-                    >
-                      <option value="">-- Select Item --</option>
-                      {itemsList.map(item => (
-                        <option key={item.id} value={item.id}>{item.name} ({item.category})</option>
-                      ))}
-                    </select>
-                  </label>
+                <div className="space-y-4 max-h-[460px] overflow-y-auto pr-1">
+                  {detectedItemsList.map((item, idx) => {
+                    return (
+                      <div key={item.id} className="rounded-2xl border border-slate-100 bg-[#f8fafc] p-4 relative transition-all hover:shadow-xs">
+                        {/* Upper row header */}
+                        <div className="flex items-start justify-between gap-4 mb-3">
+                          <div className="flex items-center gap-2">
+                            <div>
+                              <h4 className="text-sm font-black text-[#1b263b]">
+                                {item.itemName || "Unnamed Item"}
+                              </h4>
+                              {item.confidence ? (
+                                <div className="text-[10px] font-bold text-slate-400 mt-0.5">
+                                  Confidence: <span className="text-emerald-600 font-extrabold">{Math.round(item.confidence * 100)}%</span>
+                                </div>
+                              ) : (
+                                <div className="text-[10px] font-bold text-slate-400 mt-0.5">Manually Added</div>
+                              )}
+                            </div>
+                          </div>
+                          
+                          <button
+                            onClick={() => {
+                              setDetectedItemsList(current => current.filter(x => x.id !== item.id));
+                            }}
+                            className="rounded-xl border border-rose-200 bg-white p-2 text-rose-500 hover:bg-rose-50 transition cursor-pointer"
+                            title="Remove this item"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
 
-                  <InputField label="Category" value={uploadForm.category} disabled placeholder="Category (auto-populated)" />
-                  <InputField label="Quantity" value={uploadForm.quantity} onChange={(value) => handleFormChange("quantity", value)} placeholder="1" />
-                  <InputField label="Condition" value={uploadForm.condition} onChange={(value) => handleFormChange("condition", value)} placeholder="Good" />
+                        {/* Fields row */}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="block">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Map to Catalog Item *</span>
+                            <select
+                              value={item.itemId}
+                              onChange={(e) => {
+                                const selectedId = e.target.value;
+                                const selectedItem = itemsList.find(i => String(i.id) === String(selectedId));
+                                setDetectedItemsList(current => current.map(x => x.id === item.id ? {
+                                  ...x,
+                                  itemId: selectedId,
+                                  itemName: selectedItem ? selectedItem.name : "",
+                                  category: selectedItem ? selectedItem.category : ""
+                                } : x));
+                              }}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#1b263b] outline-none focus:border-[#e2b96f] transition cursor-pointer"
+                            >
+                              <option value="">-- Choose Item --</option>
+                              {itemsList.map(catItem => (
+                                <option key={catItem.id} value={catItem.id}>{catItem.name} ({catItem.category})</option>
+                              ))}
+                            </select>
+                          </label>
 
-                  {/* Matching Mode Selector */}
-                  <label className="block col-span-2">
-                    <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Matching Mode</span>
+                          <label className="block">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Quantity</span>
+                            <div className="mt-1 flex rounded-xl border border-slate-200 bg-white overflow-hidden focus-within:border-[#e2b96f] transition">
+                              <input
+                                type="number"
+                                min="1"
+                                value={item.quantity}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  setDetectedItemsList(current => current.map(x => x.id === item.id ? { ...x, quantity: value } : x));
+                                }}
+                                placeholder="1"
+                                className="flex-1 bg-transparent px-3 py-2 text-xs text-[#1b263b] outline-none"
+                              />
+                              <div className="flex items-center bg-slate-100 border-l border-slate-200 px-3 text-[10px] font-bold text-slate-500 select-none">
+                                {(() => {
+                                  const selectedItem = itemsList.find(i => String(i.id) === String(item.itemId));
+                                  return selectedItem ? (UNIT_LABELS[selectedItem.default_unit] || selectedItem.default_unit) : "unit";
+                                })()}
+                              </div>
+                            </div>
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {detectedItemsList.length === 0 && (
+                    <div className="py-8 text-center text-xs text-slate-400 font-medium italic border border-dashed border-slate-200 rounded-2xl bg-slate-50">
+                      No items uploaded yet. Click "+ Add Item Manually" or upload an image.
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom Options Row */}
+                <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap gap-4 items-center justify-between">
+                  <button
+                    onClick={handleAddManualItem}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-[#1b263b] hover:bg-slate-50 transition cursor-pointer"
+                  >
+                    + Add Item Manually
+                  </button>
+
+                  <label className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Mode:</span>
                     <select
                       value={matchingMode}
                       onChange={(e) => setMatchingMode(e.target.value)}
-                      className="mt-1 w-full rounded-2xl border border-slate-200 bg-[#f7f9fc] px-4 py-3 text-sm text-[#1b263b] outline-none focus:border-[#e2b96f] focus:ring-2 focus:ring-[#e2b96f]/30 transition cursor-pointer"
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#1b263b] outline-none focus:border-[#e2b96f] transition cursor-pointer"
                     >
-                      <option value="donor">Donor Matching (Accept proposed NGO matches manually)</option>
-                      <option value="auto">AI Matching (Automatic optimization and pickup scheduling)</option>
+                      <option value="donor">Donor Matching (Manual)</option>
+                      <option value="auto">AI Matching (Automatic)</option>
                     </select>
                   </label>
                 </div>
 
-                <div className="mt-4">
-                  <label className="text-xs font-bold uppercase tracking-wide text-slate-500">Notes</label>
-                  <textarea
-                    value={uploadForm.notes}
-                    onChange={(event) => handleFormChange("notes", event.target.value)}
-                    rows="4"
-                    className="mt-1 w-full rounded-2xl border border-slate-200 bg-[#f7f9fc] px-4 py-3 text-sm outline-none focus:border-[#e2b96f] focus:ring-2 focus:ring-[#e2b96f]/30"
-                    placeholder="Add manual notes before carting the item"
-                  />
-                </div>
-
-                <div className="mt-6 flex flex-wrap gap-3">
+                {/* Submit Action */}
+                <div className="mt-6 pt-5 border-t border-slate-100">
                   <button
                     onClick={handleSubmitDonation}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-[#1b263b] px-6 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-[#1b263b]/20 transition hover:bg-[#23304a] cursor-pointer hover:-translate-y-0.5 duration-200"
+                    disabled={detectedItemsList.length === 0}
+                    className="w-full flex items-center justify-center gap-2 rounded-2xl bg-[#1b263b] hover:bg-[#23304a] disabled:bg-slate-300 disabled:cursor-not-allowed text-white py-3.5 text-sm font-extrabold shadow-lg hover:shadow-xl hover:-translate-y-0.5 duration-200 transition cursor-pointer"
                   >
                     <Heart size={16} className="text-[#e2b96f]" />
                     Submit Donation
@@ -926,37 +1076,93 @@ const handleUploadFile = async (event) => {
                   text="Go to the 'Upload Item' tab to make your first donation."
                 />
               ) : (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto mt-4">
                   <table className="w-full border-collapse text-sm text-left">
                     <thead>
-                      <tr className="text-slate-400 font-bold uppercase text-[11px] tracking-wider border-b border-slate-200/80">
-                        <th className="pb-3.5 pl-2">Item Name</th>
-                        <th className="pb-3.5">Category</th>
-                        <th className="pb-3.5 text-center">Original Qty</th>
-                        <th className="pb-3.5 text-center">Available Qty</th>
-                        <th className="pb-3.5">Image</th>
-                        <th className="pb-3.5">Date Submitted</th>
+                      <tr className="text-slate-400 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200/85">
+                        <th className="pb-3.5 pl-2">ITEM</th>
+                        <th className="pb-3.5 text-center">ORIGINAL</th>
+                        <th className="pb-3.5 text-center">MATCHED</th>
+                        <th className="pb-3.5 text-center">AVAILABLE</th>
+                        <th className="pb-3.5 text-center">UNIT</th>
+                        <th className="pb-3.5">STATUS</th>
+                        <th className="pb-3.5">DATE</th>
+                        <th className="pb-3.5 pl-2">ACTION</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {myDonationsList.map((d) => (
-                        <tr key={d.donation_id} className="hover:bg-slate-50/50 transition duration-150">
-                          <td className="py-4 pl-2 font-bold text-[#1b263b]">{d.item_name}</td>
-                          <td className="py-4 text-slate-600">{d.category}</td>
-                          <td className="py-4 font-bold text-slate-700 text-center">{d.quantity}</td>
-                          <td className="py-4 font-bold text-[#93650f] text-center">{d.quantity_remaining}</td>
-                          <td className="py-4">
-                            {d.image ? (
-                              <img src={d.image} alt={d.item_name} className="h-10 w-10 rounded-lg object-cover shadow-sm" />
-                            ) : (
-                              "No Image"
-                            )}
-                          </td>
-                          <td className="py-4 text-slate-500 text-xs">
-                            {new Date(d.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                          </td>
-                        </tr>
-                      ))}
+                      {myDonationsList.map((d) => {
+                        const original = parseInt(d.quantity, 10) || 0;
+                        const remaining = parseInt(d.quantity_remaining, 10) || 0;
+                        const matched = original - remaining;
+                        const status = remaining === 0 
+                          ? "FULLY MATCHED" 
+                          : remaining === original 
+                            ? "AVAILABLE" 
+                            : "PARTIALLY MATCHED";
+                        const badgeStyle = status === "AVAILABLE"
+                          ? "bg-emerald-50 text-emerald-600 border-emerald-200"
+                          : status === "PARTIALLY MATCHED"
+                            ? "bg-amber-50 text-amber-600 border-amber-200"
+                            : "bg-slate-100 text-slate-500 border-slate-200";
+
+                        return (
+                          <tr key={d.donation_id} className="hover:bg-slate-50/50 transition duration-150">
+                            <td className="py-4 pl-2">
+                              <span className="font-bold text-[#1b263b]">{d.item_name}</span>
+                            </td>
+                            <td className="py-4 font-bold text-slate-700 text-center">{original}</td>
+                            <td className="py-4 font-bold text-slate-700 text-center">{matched}</td>
+                            <td className="py-4 font-bold text-amber-600 text-center">{remaining}</td>
+                            <td className="py-4 font-bold text-slate-600 text-center">{UNIT_LABELS[d.unit] || d.unit || "unit"}</td>
+                            <td className="py-4">
+                              <span className={`inline-block rounded-full px-2.5 py-0.5 text-[9px] font-extrabold uppercase border ${badgeStyle}`}>
+                                {status}
+                              </span>
+                            </td>
+                            <td className="py-4 text-slate-500 text-xs font-semibold">
+                              {new Date(d.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                            </td>
+                            <td className="py-4 pl-2">
+                              <div className="flex flex-wrap gap-2">
+                                {remaining > 0 && (
+                                  <>
+                                    <button
+                                      onClick={() => handleFindMatchesForDonation(d.donation_id)}
+                                      className="rounded-xl bg-[#e2b96f] hover:bg-[#d9aa53] text-[#1b263b] px-3 py-1.5 text-xs font-black transition cursor-pointer"
+                                    >
+                                      Donate
+                                    </button>
+                                    <button
+                                      onClick={() => handleEditDonation(d)}
+                                      className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+                                    >
+                                      Edit
+                                    </button>
+                                  </>
+                                )}
+                                {remaining === original && (
+                                  <button
+                                    onClick={() => handleDeleteDonation(d.donation_id)}
+                                    className="rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-rose-50 transition cursor-pointer"
+                                  >
+                                    Delete
+                                  </button>
+                                )}
+                                {remaining === 0 && (
+                                  <button
+                                    disabled
+                                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-400 cursor-not-allowed"
+                                    title="Matched donation cannot be deleted."
+                                  >
+                                    Matched
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -991,7 +1197,7 @@ const handleUploadFile = async (event) => {
                             Location: {req.location}
                           </div>
                           <div className="mt-2 text-xs text-[#e2b96f] font-bold">
-                            Needed: {req.quantity_required} · Remaining: {req.quantity_remaining}
+                            Needed: {req.quantity_required} {UNIT_LABELS[req.unit] || req.unit || "unit"} · Remaining: {req.quantity_remaining} {UNIT_LABELS[req.unit] || req.unit || "unit"}
                           </div>
                         </div>
 
@@ -999,7 +1205,7 @@ const handleUploadFile = async (event) => {
                           onClick={() => handleConfirmManualMatch(req.ngo_request_id)}
                           className="mt-5 w-full rounded-xl bg-[#e2b96f] hover:bg-[#d9aa53] text-[#1b263b] py-2.5 text-xs font-bold transition hover:-translate-y-0.5 duration-200 cursor-pointer"
                         >
-                          Confirm Match ({req.matchable_quantity} units)
+                          Confirm Match ({req.matchable_quantity} {UNIT_LABELS[req.unit] || req.unit || "unit"})
                         </button>
                       </div>
                     ))}
@@ -1031,11 +1237,28 @@ const handleUploadFile = async (event) => {
                             <div className="flex items-center gap-2">
                               <span className="text-base font-extrabold text-[#1b263b]">{match.item_name}</span>
                               <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                                {match.matched_quantity} units
+                                {match.matched_quantity} {UNIT_LABELS[match.unit] || match.unit || "unit"}
                               </span>
                             </div>
                             <div className="mt-1 text-xs text-slate-500">
                               Matched with <span className="font-bold text-[#1b263b]">{match.ngo_name}</span> · {match.ngo_location}
+                            </div>
+                            <div className="mt-2 flex items-center gap-2">
+                              {match.ngo_urgency === "High" && (
+                                <span className="rounded-full bg-red-50 text-red-600 border border-red-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide">
+                                  [ HIGH PRIORITY ]
+                                </span>
+                              )}
+                              {match.ngo_urgency === "Medium" && (
+                                <span className="rounded-full bg-amber-50 text-[#93650f] border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide">
+                                  [ MEDIUM PRIORITY ]
+                                </span>
+                              )}
+                              {match.ngo_urgency === "Low" && (
+                                <span className="rounded-full bg-slate-100 text-slate-600 border border-slate-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide">
+                                  [ LOW PRIORITY ]
+                                </span>
+                              )}
                             </div>
                             <div className="mt-2 text-xs text-[#93650f] font-semibold">
                               Pickup Time: {match.pickup_time ? new Date(match.pickup_time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "TBD"}
@@ -1186,6 +1409,58 @@ const handleUploadFile = async (event) => {
           )}
         </div>
       </main>
+
+      {/* Professional Deletion Modal */}
+      {deleteDonationId && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 animate-fadeIn">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-slate-100 shadow-2xl mx-4 animate-scaleUp">
+            <h3 className="text-lg font-black text-slate-800">Confirm Deletion</h3>
+            <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+              Are you sure you want to delete this donation? This action is permanent and cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setDeleteDonationId(null)}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#1b263b] hover:bg-slate-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  const id = deleteDonationId;
+                  setDeleteDonationId(null);
+                  const token = localStorage.getItem("token");
+                  try {
+                    const response = await api.delete(`donations/${id}/delete/`, {
+                      headers: { Authorization: `Bearer ${token}` }
+                    });
+                    triggerToast(response.data.message || "Donation deleted successfully.");
+                    fetchMyDonations();
+                  } catch (err) {
+                    console.error("Failed to delete donation:", err);
+                    triggerToast("Failed to delete donation: " + (err.response?.data?.message || err.message), "error");
+                  }
+                }}
+                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Professional Toast Popup */}
+      {toast.show && (
+        <div className={`fixed bottom-6 right-6 px-5 py-3.5 rounded-2xl shadow-2xl z-50 flex items-center gap-2.5 border text-xs font-bold transition-all duration-300 animate-slideUp text-white ${
+          toast.type === "error"
+            ? "bg-rose-600 border-rose-500"
+            : "bg-slate-900 border-slate-800"
+        }`}>
+          <span>{toast.type === "error" ? "❌" : "✨"}</span>
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }

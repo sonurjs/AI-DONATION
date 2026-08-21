@@ -17,6 +17,20 @@ import api from "../services/api";
 import NgoLayout from "../components/NgoLayout";
 import { StatCard, EmptyState } from "../components/DashboardWidgets";
 
+const UNIT_LABELS = {
+  kg: "kg",
+  gram: "g",
+  litre: "L",
+  ml: "ml",
+  unit: "unit",
+  piece: "pieces",
+  pair: "pairs",
+  packet: "packets",
+  box: "boxes",
+  strip: "strips",
+  bottle: "bottles"
+};
+
 const DEFAULT_REQUEST_FORM = {
   itemId: "",
   category: "Clothing",
@@ -68,6 +82,15 @@ export default function NgoDashboard() {
     language: "English",
   });
   const [savingProfile, setSavingProfile] = useState(false);
+
+  // Professional UX states
+  const [toast, setToast] = useState({ show: false, message: "", type: "success" });
+  const [cancelRequestId, setCancelRequestId] = useState(null);
+
+  const triggerToast = (message, type = "success") => {
+    setToast({ show: true, message, type });
+    setTimeout(() => setToast(prev => ({ ...prev, show: false })), 4000);
+  };
 
   // Fetch requests from backend
   const fetchRequests = async () => {
@@ -235,11 +258,11 @@ export default function NgoDashboard() {
     e.preventDefault();
 
     if (!formRequest.itemId) {
-      alert("Please select an item from the catalog.");
+      triggerToast("Please select an item from the catalog.", "error");
       return;
     }
     if (!formRequest.location.trim()) {
-      alert("Please enter the location.");
+      triggerToast("Please enter the location.", "error");
       return;
     }
 
@@ -260,7 +283,7 @@ export default function NgoDashboard() {
       });
 
       if (response.status === 201) {
-        alert("Request created successfully");
+        triggerToast("Request created successfully");
         setFormRequest(DEFAULT_REQUEST_FORM);
         setActiveSection("my_requests");
         await fetchRequests(); // Refresh requests list from database
@@ -271,15 +294,15 @@ export default function NgoDashboard() {
       
       if (statusVal === 400) {
         // Display exact backend validation errors
-        alert("Validation errors: " + JSON.stringify(err.response.data));
+        triggerToast("Validation errors: " + JSON.stringify(err.response.data), "error");
       } else if (statusVal === 401) {
-        alert("Session expired. Please log in again.");
+        triggerToast("Session expired. Please log in again.", "error");
         localStorage.clear();
         window.location.href = "/login?role=ngo";
       } else if (statusVal === 403) {
-        alert("Your NGO account is not approved yet.");
+        triggerToast("Your NGO account is not approved yet.", "error");
       } else {
-        alert("Failed to submit request: " + (err.response?.data?.message || err.message));
+        triggerToast("Failed to submit request: " + (err.response?.data?.message || err.message), "error");
       }
     } finally {
       setSubmittingRequest(false);
@@ -288,19 +311,7 @@ export default function NgoDashboard() {
 
   // Handle request cancellation
   const handleCancelRequest = async (id) => {
-    if (!window.confirm("Are you sure you want to cancel this request?")) return;
-
-    const activeToken = localStorage.getItem("token");
-    try {
-      await api.put(`ngos/requests/${id}/`, { status: "Cancelled" }, {
-        headers: { Authorization: `Bearer ${activeToken}` },
-      });
-      alert("Request cancelled successfully.");
-      await fetchRequests();
-    } catch (err) {
-      console.error("Could not cancel request:", err);
-      alert("Failed to cancel request on the server.");
-    }
+    setCancelRequestId(id);
   };
 
   // Submit profile edit form
@@ -313,7 +324,7 @@ export default function NgoDashboard() {
       await api.put("ngos/update-profile/", profileForm, {
         headers: { Authorization: `Bearer ${activeToken}` },
       });
-      alert("NGO Profile updated successfully!");
+      triggerToast("NGO Profile updated successfully!");
       setProfile((prev) => ({
         ...prev,
         name: profileForm.ngo_name,
@@ -322,7 +333,7 @@ export default function NgoDashboard() {
       localStorage.setItem("user_name", profileForm.ngo_name);
     } catch (err) {
       console.error("Backend update profile failed:", err);
-      alert("Failed to update profile: " + (err.response?.data?.message || err.message));
+      triggerToast("Failed to update profile: " + (err.response?.data?.message || err.message), "error");
     } finally {
       setSavingProfile(false);
     }
@@ -407,10 +418,10 @@ export default function NgoDashboard() {
 
           {/* Stats Grid */}
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard title="Total Active Requests" value={stats.totalActive} icon={<ClipboardList size={22} />} />
-            <StatCard title="Pending" value={stats.pending} icon={<Clock3 size={22} />} />
-            <StatCard title="Matched" value={stats.matched} icon={<Sparkles size={22} />} />
-            <StatCard title="Fulfilled" value={stats.fulfilled} icon={<CheckCircle2 size={22} />} />
+            <StatCard title="Active Requests" value={stats.totalActive.toString()} icon={<ClipboardList size={22} />} />
+            <StatCard title="Pending" value={stats.pending.toString()} icon={<Clock3 size={22} />} />
+            <StatCard title="Matched" value={stats.matched.toString()} icon={<Sparkles size={22} />} />
+            <StatCard title="Fulfilled" value={stats.fulfilled.toString()} icon={<CheckCircle2 size={22} />} />
           </div>
 
           {/* Layout Columns */}
@@ -434,15 +445,27 @@ export default function NgoDashboard() {
                   {requests.slice(0, 3).map((r) => (
                     <div
                       key={r.id}
-                      className="flex justify-between items-center rounded-2xl bg-[#f8fafc] border border-slate-100 hover:border-slate-200/80 hover:shadow-sm transition duration-200 p-4"
+                      className="flex flex-col sm:flex-row justify-between sm:items-center rounded-2xl bg-[#f8fafc] border border-slate-100 hover:border-slate-200/80 hover:shadow-sm transition duration-200 p-4 gap-3"
                     >
-                      <div>
+                      <div className="flex-1">
                         <h3 className="font-bold text-sm text-[#1b263b]">{r.item_name}</h3>
-                        <p className="text-xs text-slate-500 mt-1">
-                          Category: <span className="font-semibold text-slate-700">{r.category}</span> · Qty: <span className="font-semibold text-slate-700">{r.quantity_required}</span>
+                        <p className="text-xs text-slate-400 font-medium mt-0.5">
+                          Category: <span className="font-semibold text-slate-600">{r.category}</span>
                         </p>
+                        <div className="mt-2 space-y-1">
+                          <div className="flex justify-between text-[10px] font-bold text-slate-500">
+                            <span>{r.quantity_fulfilled} {UNIT_LABELS[r.unit] || r.unit || "unit"} / {r.quantity_required} {UNIT_LABELS[r.unit] || r.unit || "unit"} fulfilled</span>
+                            <span className="text-amber-600">{r.quantity_remaining} {UNIT_LABELS[r.unit] || r.unit || "unit"} remaining</span>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                            <div 
+                              className="h-full bg-emerald-500 rounded-full" 
+                              style={{ width: `${Math.min(100, (r.quantity_fulfilled / r.quantity_required) * 100)}%` }}
+                            />
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 self-end sm:self-center">
                         <span className={getStatusStyle(r.status)}>
                           {r.status}
                         </span>
@@ -533,15 +556,23 @@ export default function NgoDashboard() {
                 {/* Quantity Required */}
                 <label className="block">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Quantity Required *</span>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={formRequest.quantityRequired}
-                    onChange={(e) => setFormRequest({ ...formRequest, quantityRequired: e.target.value })}
-                    placeholder="e.g. 50"
-                    className="mt-1.5 w-full rounded-2xl border border-slate-200 bg-[#f7f9fc] px-4 py-3 text-sm text-[#1b263b] outline-none focus:border-[#e2b96f] focus:ring-2 focus:ring-[#e2b96f]/30 transition"
-                  />
+                  <div className="mt-1.5 flex rounded-2xl border border-slate-200 bg-[#f7f9fc] overflow-hidden focus-within:border-[#e2b96f] focus-within:ring-2 focus-within:ring-[#e2b96f]/30 transition duration-200">
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={formRequest.quantityRequired}
+                      onChange={(e) => setFormRequest({ ...formRequest, quantityRequired: e.target.value })}
+                      placeholder="e.g. 10"
+                      className="flex-1 bg-transparent px-4 py-3 text-sm text-[#1b263b] outline-none"
+                    />
+                    <div className="flex items-center bg-slate-100 border-l border-slate-200 px-4 text-sm font-bold text-slate-500 select-none">
+                      {(() => {
+                        const selectedItem = itemsList.find(item => String(item.id) === String(formRequest.itemId));
+                        return selectedItem ? (UNIT_LABELS[selectedItem.default_unit] || selectedItem.default_unit) : "unit";
+                      })()}
+                    </div>
+                  </div>
                 </label>
 
                 {/* Urgency */}
@@ -649,7 +680,8 @@ export default function NgoDashboard() {
                     <th className="pb-3.5 text-center">Required</th>
                     <th className="pb-3.5 text-center">Received</th>
                     <th className="pb-3.5 text-center">Remaining</th>
-                    <th className="pb-3.5">Urgency</th>
+                    <th className="pb-3.5 text-center">Unit</th>
+                    <th className="pb-3.5">Priority</th>
                     <th className="pb-3.5">Needed By</th>
                     <th className="pb-3.5">Location</th>
                     <th className="pb-3.5">Status</th>
@@ -664,7 +696,23 @@ export default function NgoDashboard() {
                       <td className="py-4 text-slate-600">{r.category}</td>
                       <td className="py-4 font-bold text-slate-700 text-center">{r.quantity_required}</td>
                       <td className="py-4 font-bold text-emerald-600 text-center">{r.quantity_fulfilled}</td>
-                      <td className="py-4 font-bold text-amber-600 text-center">{r.quantity_remaining}</td>
+                      <td className="py-4 text-center">
+                        <div className="flex flex-col items-center min-w-[120px]">
+                          <span className="font-bold text-amber-600">
+                            {r.quantity_remaining} {UNIT_LABELS[r.unit] || r.unit || "unit"} remaining
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-bold mt-0.5">
+                            {r.quantity_fulfilled} {UNIT_LABELS[r.unit] || r.unit || "unit"} / {r.quantity_required} {UNIT_LABELS[r.unit] || r.unit || "unit"} fulfilled
+                          </span>
+                          <div className="w-full max-w-[100px] h-1.5 bg-slate-100 rounded-full mt-1 overflow-hidden border border-slate-200">
+                            <div 
+                              className="h-full bg-emerald-500 rounded-full" 
+                              style={{ width: `${Math.min(100, (r.quantity_fulfilled / r.quantity_required) * 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-4 font-bold text-slate-600 text-center">{UNIT_LABELS[r.unit] || r.unit || "unit"}</td>
                       <td className="py-4">
                         <span className={getUrgencyStyle(r.urgency)}>
                           {r.urgency}
@@ -746,7 +794,7 @@ export default function NgoDashboard() {
                   {matches.map((m) => (
                     <tr key={m.id} className="hover:bg-slate-50/50 transition duration-150">
                       <td className="py-4 pl-2 font-bold text-[#1b263b]">{m.item_name}</td>
-                      <td className="py-4 font-bold text-slate-700">{m.matched_quantity}</td>
+                      <td className="py-4 font-bold text-slate-700">{m.matched_quantity} {UNIT_LABELS[m.unit] || m.unit || "unit"}</td>
                       <td className="py-4 text-slate-600 font-medium">{m.donor_name}</td>
                       <td className="py-4 text-slate-500 text-xs">{m.donor_phone || "N/A"}</td>
                       <td className="py-4 text-slate-600">
@@ -935,6 +983,58 @@ export default function NgoDashboard() {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* Cancellation Confirmation Modal */}
+      {cancelRequestId && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 animate-fadeIn">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-slate-100 shadow-2xl mx-4 animate-scaleUp">
+            <h3 className="text-lg font-black text-slate-800">Cancel Request</h3>
+            <p className="text-sm text-slate-500 mt-2 leading-relaxed">
+              Are you sure you want to cancel this request? This action is permanent and cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setCancelRequestId(null)}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#1b263b] hover:bg-slate-50 transition cursor-pointer"
+              >
+                Go Back
+              </button>
+              <button
+                onClick={async () => {
+                  const id = cancelRequestId;
+                  setCancelRequestId(null);
+                  const activeToken = localStorage.getItem("token");
+                  try {
+                    await api.put(`ngos/requests/${id}/`, { status: "Cancelled" }, {
+                      headers: { Authorization: `Bearer ${activeToken}` },
+                    });
+                    triggerToast("Request cancelled successfully.");
+                    await fetchRequests();
+                  } catch (err) {
+                    console.error("Could not cancel request:", err);
+                    triggerToast("Failed to cancel request on the server.", "error");
+                  }
+                }}
+                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer"
+              >
+                Confirm Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {toast.show && (
+        <div className={`fixed bottom-6 right-6 px-5 py-3.5 rounded-2xl shadow-2xl z-50 flex items-center gap-2.5 border text-xs font-bold transition-all duration-300 animate-slideUp text-white ${
+          toast.type === "error"
+            ? "bg-rose-600 border-rose-500"
+            : "bg-slate-900 border-slate-800"
+        }`}>
+          <span>{toast.type === "error" ? "❌" : "✨"}</span>
+          <span>{toast.message}</span>
         </div>
       )}
     </NgoLayout>
