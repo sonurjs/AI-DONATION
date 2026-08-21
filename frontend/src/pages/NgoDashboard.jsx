@@ -13,6 +13,7 @@ import {
   Database,
   ArrowRightLeft,
   Users,
+  X,
 } from "lucide-react";
 import api from "../services/api";
 import NgoLayout from "../components/NgoLayout";
@@ -49,6 +50,12 @@ export default function NgoDashboard() {
   const [requests, setRequests] = useState([]);
   const [itemsList, setItemsList] = useState([]);
   const [matches, setMatches] = useState([]);
+
+  // NGO-side manual matching state
+  const [manualMatches, setManualMatches] = useState([]);
+  const [selectedRequestForMatching, setSelectedRequestForMatching] = useState(null);
+  const [loadingManualMatches, setLoadingManualMatches] = useState(false);
+  const [confirmingManualMatchId, setConfirmingManualMatchId] = useState(null);
 
   // Request form state
   const [formRequest, setFormRequest] = useState(DEFAULT_REQUEST_FORM);
@@ -302,6 +309,104 @@ export default function NgoDashboard() {
       console.error("Could not cancel request:", err);
       alert("Failed to cancel request on the server.");
     }
+  };
+
+  // Find available donations for one NGO request
+  const handleFindMatchesForRequest = async (requestObj) => {
+    const activeToken = localStorage.getItem("token");
+    if (!activeToken) return;
+
+    setSelectedRequestForMatching(requestObj);
+    setManualMatches([]);
+    setLoadingManualMatches(true);
+
+    try {
+      const response = await api.post(
+        "matching/find-matches-for-request/",
+        {
+          request_id: requestObj.id,
+          ngo_request_id: requestObj.id,
+        },
+        { headers: { Authorization: `Bearer ${activeToken}` } }
+      );
+
+      const data = response.data;
+      const results = Array.isArray(data)
+        ? data
+        : data?.matches || data?.results || data?.donations || [];
+
+      setManualMatches(Array.isArray(results) ? results : []);
+    } catch (err) {
+      console.error("Failed to find NGO request matches:", err);
+      const statusVal = err.response?.status;
+
+      if (statusVal === 401) {
+        alert("Session expired. Please log in again.");
+        localStorage.clear();
+        window.location.href = "/login?role=ngo";
+      } else if (statusVal === 400) {
+        alert("Could not find matches: " + JSON.stringify(err.response?.data || {}));
+      } else {
+        alert("Failed to find matches: " + (err.response?.data?.message || err.message));
+      }
+    } finally {
+      setLoadingManualMatches(false);
+    }
+  };
+
+  // Confirm one manually selected donation for an NGO request
+  const handleConfirmMatchForRequest = async (donation) => {
+    const activeToken = localStorage.getItem("token");
+    if (!activeToken || !selectedRequestForMatching) return;
+
+    const donationId = donation?.donation_id ?? donation?.id;
+    const requestId = selectedRequestForMatching.id;
+
+    if (!donationId) {
+      alert("This donation does not have a valid ID.");
+      return;
+    }
+
+    setConfirmingManualMatchId(donationId);
+
+    try {
+      await api.post(
+        "matching/confirm-match-for-request/",
+        {
+          request_id: requestId,
+          ngo_request_id: requestId,
+          donation_id: donationId,
+        },
+        { headers: { Authorization: `Bearer ${activeToken}` } }
+      );
+
+      alert("Match confirmed successfully!");
+      setSelectedRequestForMatching(null);
+      setManualMatches([]);
+      await fetchRequests();
+      await fetchMatches();
+    } catch (err) {
+      console.error("Failed to confirm NGO-side match:", err);
+      const statusVal = err.response?.status;
+
+      if (statusVal === 401) {
+        alert("Session expired. Please log in again.");
+        localStorage.clear();
+        window.location.href = "/login?role=ngo";
+      } else if (statusVal === 400) {
+        alert("Could not confirm match: " + JSON.stringify(err.response?.data || {}));
+      } else {
+        alert("Failed to confirm match: " + (err.response?.data?.message || err.message));
+      }
+    } finally {
+      setConfirmingManualMatchId(null);
+    }
+  };
+
+  const closeManualMatchModal = () => {
+    if (confirmingManualMatchId) return;
+    setSelectedRequestForMatching(null);
+    setManualMatches([]);
   };
 
   // Submit profile edit form
@@ -692,13 +797,23 @@ export default function NgoDashboard() {
                       </td>
                       <td className="py-4 pr-2 text-right">
                         {r.status !== "Cancelled" && r.status !== "Fulfilled" ? (
-                          <button
-                            onClick={() => handleCancelRequest(r.id)}
-                            className="inline-flex items-center gap-1 text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100/80 border border-red-100/60 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer"
-                          >
-                            <Trash2 size={12} />
-                            Cancel
-                          </button>
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <button
+                              onClick={() => handleFindMatchesForRequest(r)}
+                              disabled={loadingManualMatches && selectedRequestForMatching?.id === r.id}
+                              className="inline-flex items-center gap-1 text-[#1b263b] hover:text-[#1b263b] bg-[#e2b96f]/20 hover:bg-[#e2b96f]/35 border border-[#e2b96f]/40 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                            >
+                              <Sparkles size={12} />
+                              {loadingManualMatches && selectedRequestForMatching?.id === r.id ? "Finding..." : "Find Matches"}
+                            </button>
+                            <button
+                              onClick={() => handleCancelRequest(r.id)}
+                              className="inline-flex items-center gap-1 text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100/80 border border-red-100/60 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer"
+                            >
+                              <Trash2 size={12} />
+                              Cancel
+                            </button>
+                          </div>
                         ) : (
                           <span className="text-slate-400 text-xs font-semibold">-</span>
                         )}
@@ -772,6 +887,101 @@ export default function NgoDashboard() {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* NGO-SIDE MANUAL MATCHING MODAL */}
+      {selectedRequestForMatching && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4 py-6 backdrop-blur-sm">
+          <div className="w-full max-w-3xl max-h-[85vh] overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
+              <div>
+                <h2 className="text-xl font-black text-[#1b263b]">Find Matches</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Available donations for <span className="font-bold text-slate-700">{selectedRequestForMatching.item_name}</span>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeManualMatchModal}
+                disabled={!!confirmingManualMatchId}
+                className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition disabled:opacity-50"
+                aria-label="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="max-h-[60vh] overflow-y-auto p-6">
+              {loadingManualMatches ? (
+                <div className="py-12 text-center">
+                  <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-[#1b263b]"></div>
+                  <p className="mt-4 text-sm font-semibold text-slate-600">Searching available donations...</p>
+                </div>
+              ) : manualMatches.length === 0 ? (
+                <EmptyState
+                  title="No available donations found"
+                  text="There are currently no unmatched donations available for this request."
+                />
+              ) : (
+                <div className="space-y-3">
+                  {manualMatches.map((donation, index) => {
+                    const donationId = donation?.donation_id ?? donation?.id ?? index;
+                    const donorName = donation?.donor_name || donation?.donor_username || donation?.username || "Donor";
+                    const quantity = donation?.quantity ?? donation?.donation_quantity ?? donation?.available_quantity ?? donation?.quantity_available ?? "N/A";
+                    const itemName = donation?.item_name || donation?.item?.name || selectedRequestForMatching.item_name;
+                    const condition = donation?.condition || "Not specified";
+                    const location = donation?.location || donation?.donor_location || "Not specified";
+
+                    return (
+                      <div
+                        key={donationId}
+                        className="rounded-2xl border border-slate-200 bg-[#f8fafc] p-4 transition hover:border-slate-300 hover:shadow-sm"
+                      >
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-bold text-[#1b263b]">{itemName}</h3>
+                              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                                Available
+                              </span>
+                            </div>
+                            <div className="mt-2 grid gap-x-6 gap-y-1 text-xs text-slate-500 sm:grid-cols-2">
+                              <p>Donor: <span className="font-semibold text-slate-700">{donorName}</span></p>
+                              <p>Quantity: <span className="font-semibold text-slate-700">{quantity}</span></p>
+                              <p>Condition: <span className="font-semibold text-slate-700">{condition}</span></p>
+                              <p>Location: <span className="font-semibold text-slate-700">{location}</span></p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleConfirmMatchForRequest(donation)}
+                            disabled={confirmingManualMatchId === donationId || !!confirmingManualMatchId}
+                            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1b263b] px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-[#23304a] disabled:cursor-not-allowed disabled:bg-slate-400"
+                          >
+                            <CheckCircle2 size={14} />
+                            {confirmingManualMatchId === donationId ? "Confirming..." : "Confirm Match"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end border-t border-slate-100 bg-slate-50/60 px-6 py-4">
+              <button
+                type="button"
+                onClick={closeManualMatchModal}
+                disabled={!!confirmingManualMatchId}
+                className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition disabled:opacity-50"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

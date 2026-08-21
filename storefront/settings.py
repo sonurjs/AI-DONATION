@@ -41,7 +41,7 @@ INSTALLED_APPS = [
     'accounts',
     'matching',
     'ngos',
-    'notifications',
+    #'notifications',
     'corsheaders',
     'donor',
     'donation',

@@ -16,6 +16,7 @@ from .serializers import DonationMatchSerializer
 
 # ============================================================
 # HELPER: RUN AUTO MATCHING ENGINE (MODE 2)
+# DONATION -> NGO REQUESTS
 # ============================================================
 def trigger_auto_match(donation):
     if not donation.item or donation.quantity_remaining <= 0:
@@ -84,7 +85,66 @@ def trigger_auto_match(donation):
 
 
 # ============================================================
-# API: FIND MATCHES (MODE 1)
+# HELPER: REVERSE AUTO MATCH (MODE 2)
+# NGO REQUEST -> DONATIONS
+# ============================================================
+def trigger_auto_match_for_request(ngo_request):
+    if not ngo_request.item or ngo_request.quantity_remaining <= 0:
+        return None
+
+    # Find active, unmatched donations for the same item, oldest first
+    donations = Donation.objects.filter(
+        item=ngo_request.item,
+        quantity_remaining__gt=0
+    ).order_by('created_at')
+
+    matches_made = []
+
+    with transaction.atomic():
+        # Re-fetch request with select_for_update for safety
+        ngo_request = NGORequest.objects.select_for_update().get(id=ngo_request.id)
+
+        for donation in donations:
+            # Lock the donation row
+            donation = Donation.objects.select_for_update().get(id=donation.id)
+
+            if ngo_request.quantity_remaining <= 0:
+                break
+            if donation.quantity_remaining <= 0:
+                continue
+
+            matched_qty = min(donation.quantity_remaining, ngo_request.quantity_remaining)
+
+            if matched_qty > 0:
+                # Create the match record
+                match = DonationMatch.objects.create(
+                    donation=donation,
+                    ngo_request=ngo_request,
+                    matched_quantity=matched_qty,
+                    status="Matched",
+                    pickup_time=timezone.now() + timedelta(days=2)  # Proposed pickup time: 2 days later
+                )
+
+                # Update donation
+                donation.quantity_remaining -= matched_qty
+                donation.save()
+
+                # Update NGO request
+                ngo_request.quantity_remaining -= matched_qty
+                ngo_request.quantity_fulfilled += matched_qty
+                if ngo_request.quantity_remaining == 0:
+                    ngo_request.status = "Fulfilled"
+                else:
+                    ngo_request.status = "Matched"
+                ngo_request.save()
+
+                matches_made.append(DonationMatchSerializer(match).data)
+
+    return matches_made if len(matches_made) > 0 else None
+
+
+# ============================================================
+# API: FIND MATCHES (MODE 1) - DONOR SIDE
 # ============================================================
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
@@ -136,7 +196,47 @@ def find_matches(request):
 
 
 # ============================================================
-# API: CONFIRM MATCH (MODE 1 MANUAL SELECT)
+# API: FIND MATCHES (MODE 1) - NGO SIDE
+# Given an ngo_request_id, show unmatched donations for that item
+# ============================================================
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def find_matches_for_request(request):
+    ngo_request_id = request.data.get("ngo_request_id")
+    if not ngo_request_id:
+        return Response({"message": "ngo_request_id is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        ngo_request = NGORequest.objects.get(id=ngo_request_id, ngo__user=request.user)
+    except NGORequest.DoesNotExist:
+        return Response({"message": "NGO request not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    if ngo_request.quantity_remaining <= 0:
+        return Response([], status=status.HTTP_200_OK)
+
+    donations = Donation.objects.filter(
+        item=ngo_request.item,
+        quantity_remaining__gt=0
+    ).order_by('created_at')
+
+    result = []
+    for donation in donations:
+        matchable_qty = min(donation.quantity_remaining, ngo_request.quantity_remaining)
+        result.append({
+            "donation_id": donation.id,
+            "donor_username": donation.user.username,
+            "item_name": donation.item.name if donation.item else None,
+            "quantity_remaining": donation.quantity_remaining,
+            "condition": getattr(donation, "condition", None),
+            "matchable_quantity": matchable_qty,
+            "created_at": donation.created_at
+        })
+
+    return Response(result, status=status.HTTP_200_OK)
+
+
+# ============================================================
+# API: CONFIRM MATCH (MODE 1 MANUAL SELECT) - DONOR SIDE
 # ============================================================
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
@@ -206,6 +306,73 @@ def confirm_match(request):
 
 
 # ============================================================
+# API: CONFIRM MATCH (MODE 1 MANUAL SELECT) - NGO SIDE
+# NGO picks a donation to match against their own request
+# ============================================================
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def confirm_match_for_request(request):
+    ngo_request_id = request.data.get("ngo_request_id")
+    donation_id = request.data.get("donation_id")
+
+    if not donation_id or not ngo_request_id:
+        return Response({"message": "donation_id and ngo_request_id are required."}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        req = NGORequest.objects.get(id=ngo_request_id, ngo__user=request.user)
+    except NGORequest.DoesNotExist:
+        return Response({"message": "NGO request not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    try:
+        donation = Donation.objects.get(id=donation_id)
+    except Donation.DoesNotExist:
+        return Response({"message": "Donation not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    if donation.quantity_remaining <= 0:
+        return Response({"message": "Donation has no remaining available quantity."}, status=status.HTTP_400_BAD_REQUEST)
+
+    if req.quantity_remaining <= 0 or req.status in ["Fulfilled", "Cancelled"]:
+        return Response({"message": "NGO request has already been fulfilled or cancelled."}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        donation = Donation.objects.select_for_update().get(id=donation.id)
+        req = NGORequest.objects.select_for_update().get(id=req.id)
+
+        matched_qty = min(donation.quantity_remaining, req.quantity_remaining)
+
+        if matched_qty <= 0:
+            return Response({"message": "Cannot match 0 items."}, status=status.HTTP_400_BAD_REQUEST)
+
+        match = DonationMatch.objects.create(
+            donation=donation,
+            ngo_request=req,
+            matched_quantity=matched_qty,
+            status="Matched",
+            pickup_time=timezone.now() + timedelta(days=2)
+        )
+
+        donation.quantity_remaining -= matched_qty
+        donation.save()
+
+        req.quantity_remaining -= matched_qty
+        req.quantity_fulfilled += matched_qty
+        if req.quantity_remaining == 0:
+            req.status = "Fulfilled"
+        else:
+            req.status = "Matched"
+        req.save()
+
+    return Response(
+        {
+            "success": True,
+            "message": "Match created successfully.",
+            "match": DonationMatchSerializer(match).data
+        },
+        status=status.HTTP_201_CREATED
+    )
+
+
+# ============================================================
 # API: VIEW LIVE MATCHES (DONOR / NGO)
 # ============================================================
 @api_view(["GET"])
@@ -253,7 +420,7 @@ def confirm_pickup(request, match_id):
             match.pickup_time = timezone.datetime.fromisoformat(pickup_time_str)
         except ValueError:
             return Response({"message": "Invalid ISO datetime format for pickup_time."}, status=status.HTTP_400_BAD_REQUEST)
-    
+
     match.pickup_confirmed = True
     match.status = "Pickup Confirmed"
     match.save()
