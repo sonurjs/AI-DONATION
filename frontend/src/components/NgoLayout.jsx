@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { BarChart3, ClipboardList, Package, Sparkles } from "lucide-react";
+import NotificationBell from "./NotificationBell";
 
 export default function NgoLayout({ profile, activeSection, setActiveSection, onLogout, children }) {
   const initials = profile?.name
@@ -29,6 +30,8 @@ export default function NgoLayout({ profile, activeSection, setActiveSection, on
           </div>
 
           <div className="flex items-center gap-4">
+            <NotificationBell />
+
             <button
               onClick={() => setActiveSection("profile")}
               className="h-11 w-11 rounded-full bg-slate-700 hover:bg-slate-600 flex items-center justify-center text-white font-bold transition cursor-pointer"

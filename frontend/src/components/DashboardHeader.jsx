@@ -1,3 +1,5 @@
+import NotificationBell from "./NotificationBell";
+
 export default function DashboardHeader({ initials, onLogout }) {
   return (
     <header className="fixed top-0 left-[260px] right-0 h-20 bg-white border-b shadow-sm z-40">
@@ -8,6 +10,8 @@ export default function DashboardHeader({ initials, onLogout }) {
         </div>
 
         <div className="flex items-center gap-4">
+          <NotificationBell />
+
           <div className="h-11 w-11 rounded-full bg-slate-700 flex items-center justify-center text-white font-bold">
             {initials}
           </div>
