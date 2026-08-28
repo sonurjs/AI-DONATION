@@ -8,7 +8,9 @@ import {
   Sparkles, 
   Package, 
   AlertCircle, 
-  Trash2 
+  Trash2,
+  Sun,
+  Moon
 } from "lucide-react";
 
 const API_BASE = "http://127.0.0.1:8000/api";
@@ -23,6 +25,21 @@ export default function DashboardHeader({
   setActiveSection = () => {},
   isNgo = false
 }) {
+  const [theme, setTheme] = useState(localStorage.getItem("theme") || "light");
+
+  useEffect(() => {
+    if (theme === "dark") {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+    localStorage.setItem("theme", theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme(theme === "light" ? "dark" : "light");
+  };
+
   const displayUser = (username || name || "User").split("@")[0];
 
   // Notification States
@@ -213,26 +230,34 @@ export default function DashboardHeader({
   );
 
   return (
-    <header className="fixed top-0 left-0 md:left-[260px] right-0 h-20 bg-white border-b border-slate-200/80 z-40 transition-all duration-300">
+    <header className="fixed top-0 left-0 md:left-[260px] right-0 h-20 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 z-40 transition-all duration-300">
       <div className="h-full flex items-center justify-between px-6 sm:px-8">
         {/* Left contextual headings with mobile hamburger menu */}
         <div className="flex items-center gap-3">
           <button
             onClick={onMenuClick}
-            className="md:hidden p-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+            className="md:hidden p-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer"
             title="Toggle Menu"
           >
             <Menu size={18} />
           </button>
           <div>
-            <h1 className="text-sm sm:text-base font-black text-slate-800 tracking-tight leading-tight">AI Donation Management</h1>
-            <p className="text-[10px] sm:text-xs text-slate-500 font-bold mt-0.5">{subtitle}</p>
+            <h1 className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 tracking-tight leading-tight">{subtitle}</h1>
           </div>
         </div>
 
         {/* Right user identity avatar & actions */}
         <div className="flex items-center gap-4">
           
+          {/* Theme Toggle Button */}
+          <button
+            onClick={toggleTheme}
+            className="h-10 w-10 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+            title={theme === "light" ? "Switch to Dark Mode" : "Switch to Light Mode"}
+          >
+            {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
+          </button>
+
           {/* Notification Bell with Dropdown */}
           <div className="relative" ref={dropdownRef}>
             <button 
@@ -242,7 +267,7 @@ export default function DashboardHeader({
                   fetchNotifications();
                 }
               }}
-              className="h-10 w-10 flex items-center justify-center rounded-xl bg-slate-50 border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer relative"
+              className="h-10 w-10 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer relative"
             >
               <Bell size={18} />
               {unreadCount > 0 && (
@@ -341,12 +366,12 @@ export default function DashboardHeader({
 
           {/* User Initial Avatar Badge */}
           <div className="flex items-center gap-3 pl-1">
-            <div className="h-10 w-10 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-white font-extrabold text-xs shadow-sm shadow-slate-900/10">
+            <div className="h-10 w-10 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 flex items-center justify-center text-white font-extrabold text-xs shadow-sm shadow-slate-900/10">
               {initials}
             </div>
             <div className="hidden sm:block text-left">
-              <div className="text-xs font-black text-slate-800">{displayUser}</div>
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Active Status</div>
+              <div className="text-xs font-black text-slate-800 dark:text-slate-250">{displayUser}</div>
+              <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Active Status</div>
             </div>
           </div>
         </div>

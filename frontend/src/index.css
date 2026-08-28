@@ -1,9 +1,106 @@
 @import "tailwindcss";
 
+@theme {
+  --animate-scaleUp: scaleUp 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  --animate-slideUp: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-fadeIn: fadeIn 0.3s ease-out;
+
+  @keyframes scaleUp {
+    0% { transform: scale(0.95); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes slideUp {
+    0% { transform: translateY(16px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes fadeIn {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+  }
+}
+
 html,
 body,
 #root{
     height:100%;
     margin:0;
     font-family:'Poppins',sans-serif;
+}
+
+/* Dark Mode Overrides */
+.dark body,
+.dark #root,
+.dark .bg-\[\#f4f7fb\] {
+    background-color: #0b0f19 !important; /* Deep dark blue-black background */
+}
+
+.dark main {
+    background-color: #0f172a !important; /* slate-900 background */
+}
+
+.dark section,
+.dark .bg-white {
+    background-color: #1e293b !important; /* slate-800 background for cards */
+    border-color: #334155 !important;
+}
+
+.dark h1,
+.dark h2,
+.dark h3,
+.dark h4,
+.dark .text-slate-800,
+.dark .text-\[\#1b263b\] {
+    color: #f8fafc !important; /* slate-50 text */
+}
+
+.dark p,
+.dark span,
+.dark td,
+.dark label,
+.dark .text-slate-600,
+.dark .text-slate-500 {
+    color: #94a3b8 !important; /* slate-400 text */
+}
+
+.dark th {
+    color: #cbd5e1 !important; /* slate-300 headers */
+    border-color: #334155 !important;
+}
+
+.dark input,
+.dark select,
+.dark textarea {
+    background-color: #0f172a !important; /* slate-900 inputs */
+    color: #f8fafc !important;
+    border-color: #334155 !important;
+}
+
+.dark border-slate-100,
+.dark border-slate-200,
+.dark .border-slate-100,
+.dark .border-slate-200 {
+    border-color: #334155 !important;
+}
+
+.dark .divide-y > * + * {
+    border-color: #334155 !important;
+}
+
+/* Modal and alerts styling for dark mode */
+.dark .bg-slate-50 {
+    background-color: #1e293b !important;
+}
+
+.dark .text-slate-700 {
+    color: #cbd5e1 !important;
+}
+
+.dark button.bg-white {
+    background-color: #1e293b !important;
+    color: #f8fafc !important;
+    border-color: #334155 !important;
+}
+
+.dark button.bg-white:hover {
+    background-color: #334155 !important;
 }

@@ -37,7 +37,7 @@ def trigger_auto_match(donation):
         status__in=['Pending', 'Matched']
     ).annotate(
         priority_val=priority_order
-    ).order_by('priority_val', 'created_at')
+    ).order_by('priority_val', 'created_at', 'ngo__ngo_name')
 
     matches_made = []
 
@@ -78,9 +78,9 @@ def trigger_auto_match(donation):
                 req.quantity_remaining -= matched_qty
                 req.quantity_fulfilled += matched_qty
                 if req.quantity_remaining == 0:
-                    req.status = "Fulfilled"
-                else:
                     req.status = "Matched"
+                else:
+                    req.status = "Pending"
                 req.save()
 
                 # Trigger notification
@@ -91,6 +91,7 @@ def trigger_auto_match(donation):
                     print("Notification trigger failed:", str(e))
 
                 matches_made.append(DonationMatchSerializer(match).data)
+                break
 
     return matches_made if len(matches_made) > 0 else None
 
@@ -128,7 +129,7 @@ def find_matches(request):
         status__in=['Pending', 'Matched']
     ).annotate(
         priority_val=priority_order
-    ).order_by('priority_val', 'created_at')
+    ).order_by('priority_val', 'created_at', 'ngo__ngo_name')
 
     result = []
     for req in ngo_requests:
@@ -218,9 +219,9 @@ def confirm_match(request):
         req.quantity_remaining -= matched_qty
         req.quantity_fulfilled += matched_qty
         if req.quantity_remaining == 0:
-            req.status = "Fulfilled"
-        else:
             req.status = "Matched"
+        else:
+            req.status = "Pending"
         req.save()
 
         # Trigger notification
@@ -286,10 +287,16 @@ def confirm_pickup(request, match_id):
     time_scheduled = False
     if pickup_time_str:
         try:
-            match.pickup_time = timezone.datetime.fromisoformat(pickup_time_str)
+            # Handle possible datetime parsing format compatibility
+            clean_time_str = pickup_time_str.replace("Z", "+00:00")
+            match.pickup_time = timezone.datetime.fromisoformat(clean_time_str)
             time_scheduled = True
         except ValueError:
             return Response({"message": "Invalid ISO datetime format for pickup_time."}, status=status.HTTP_400_BAD_REQUEST)
+    
+    pickup_location = request.data.get("pickup_location")
+    if pickup_location:
+        match.pickup_location = pickup_location
     
     match.pickup_confirmed = True
     match.status = "Pickup Confirmed"
@@ -312,3 +319,159 @@ def confirm_pickup(request, match_id):
         },
         status=status.HTTP_200_OK
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def complete_match(request, match_id):
+    try:
+        # Both Donor or NGO can mark match as completed
+        match = DonationMatch.objects.get(id=match_id)
+        if match.donation.user != request.user and match.ngo_request.ngo.user != request.user:
+            return Response({"message": "You do not have permission to complete this match."}, status=status.HTTP_403_FORBIDDEN)
+    except DonationMatch.DoesNotExist:
+        return Response({"message": "Match record not found."}, status=status.HTTP_404_NOT_FOUND)
+    match.status = "Completed"
+    match.save()
+
+    # Check and update NGO request status to Fulfilled if all matches are completed and no quantity remains
+    req = match.ngo_request
+    all_matches = req.matches.all()
+    non_cancelled_matches = all_matches.exclude(status="Cancelled")
+    if non_cancelled_matches.exists() and all(m.status == "Completed" for m in non_cancelled_matches):
+        if req.quantity_remaining == 0:
+            req.status = "Fulfilled"
+            req.save()
+
+    # Trigger notification
+    try:
+        from notifications.services import notify_pickup_completed
+        # We can implement it or let it pass
+    except Exception:
+        pass
+
+    return Response(
+        {
+            "success": True,
+            "message": "Match marked as completed successfully.",
+            "match": DonationMatchSerializer(match).data
+        },
+        status=status.HTTP_200_OK
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def run_ai_match(request):
+    donation_id = request.data.get("donation_id")
+    if not donation_id:
+        return Response({"message": "donation_id is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        donation = Donation.objects.get(id=donation_id, user=request.user)
+    except Donation.DoesNotExist:
+        return Response({"message": "Donation not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    if donation.quantity_remaining <= 0:
+        return Response({"message": "Donation is already fully matched/distributed."}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Find the single best approved NGO request for this item
+    priority_order = Case(
+        When(urgency='High', then=Value(1)),
+        When(urgency='Medium', then=Value(2)),
+        When(urgency='Low', then=Value(3)),
+        output_field=IntegerField(),
+    )
+
+    best_request = NGORequest.objects.filter(
+        item=donation.item,
+        ngo__status="Approved",
+        quantity_remaining__gt=0,
+        status__in=['Pending', 'Matched']
+    ).annotate(
+        priority_val=priority_order
+    ).order_by('priority_val', 'created_at', 'ngo__ngo_name').first()
+
+    if not best_request:
+        return Response({"message": "No matching active NGO requests found for this item."}, status=status.HTTP_404_NOT_FOUND)
+
+    # Create one single match
+    with transaction.atomic():
+        donation = Donation.objects.select_for_update().get(id=donation.id)
+        req = NGORequest.objects.select_for_update().get(id=best_request.id)
+
+        matched_qty = min(donation.quantity_remaining, req.quantity_remaining)
+        if matched_qty <= 0:
+            return Response({"message": "Compatible quantity is 0."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Create match
+        match = DonationMatch.objects.create(
+            donation=donation,
+            ngo_request=req,
+            matched_quantity=matched_qty,
+            status="Matched",
+        )
+
+        # Update donation
+        donation.quantity_remaining -= matched_qty
+        donation.save()
+
+        # Update request
+        req.quantity_remaining -= matched_qty
+        req.quantity_fulfilled += matched_qty
+        if req.quantity_remaining == 0:
+            req.status = "Matched"
+        else:
+            req.status = "Pending"
+        req.save()
+
+        # Trigger notification
+        try:
+            from notifications.services import notify_match_created
+            notify_match_created(match)
+        except Exception:
+            pass
+
+    return Response({
+        "success": True,
+        "message": f"Successfully matched with {req.ngo.ngo_name}.",
+        "match": DonationMatchSerializer(match).data
+    }, status=status.HTTP_201_CREATED)
+
+
+@api_view(["DELETE"])
+@permission_classes([IsAuthenticated])
+def cancel_match(request, match_id):
+    try:
+        # Confirm that the user is the donor of this match
+        match = DonationMatch.objects.get(id=match_id, donation__user=request.user)
+    except DonationMatch.DoesNotExist:
+        return Response({"message": "Match record not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    if match.status == "Completed":
+        return Response({"message": "Completed matches cannot be deleted."}, status=status.HTTP_400_BAD_REQUEST)
+
+    with transaction.atomic():
+        donation = Donation.objects.select_for_update().get(id=match.donation.id)
+        req = NGORequest.objects.select_for_update().get(id=match.ngo_request.id)
+
+        # Restore quantities
+        donation.quantity_remaining += match.matched_quantity
+        donation.save()
+
+        req.quantity_remaining += match.matched_quantity
+        req.quantity_fulfilled -= match.matched_quantity
+        if req.quantity_remaining == req.quantity_required:
+            req.status = "Pending"
+        else:
+            req.status = "Matched"
+        req.save()
+
+        match.delete()
+
+    return Response({
+        "success": True,
+        "message": "Match cancelled and quantities restored successfully."
+    }, status=status.HTTP_200_OK)
+
+

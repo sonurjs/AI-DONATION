@@ -31,6 +31,7 @@ class DonationMatch(models.Model):
 
     pickup_time = models.DateTimeField(null=True, blank=True)
     pickup_confirmed = models.BooleanField(default=False)
+    pickup_location = models.CharField(max_length=255, null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
 

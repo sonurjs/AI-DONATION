@@ -1,4 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+/* ── Animated counter hook ── */
+function useCountUp(target, duration = 1200) {
+  const [val, setVal] = useState(0);
+  const prev = useRef(0);
+  useEffect(() => {
+    const from = prev.current;
+    const diff = target - from;
+    if (diff === 0) return;
+    let start = null;
+    const step = (ts) => {
+      if (!start) start = ts;
+      const p = Math.min((ts - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setVal(Math.round(from + diff * eased));
+      if (p < 1) requestAnimationFrame(step);
+      else prev.current = target;
+    };
+    requestAnimationFrame(step);
+  }, [target, duration]);
+  return val;
+}
 import { Navigate } from "react-router-dom";
 import {
   Heart,
@@ -16,6 +38,14 @@ import {
   ScanSearch,
   CheckCircle2,
   BarChart3,
+  Calendar,
+  Truck,
+  Building2,
+  X,
+  ArrowRight,
+  Clock,
+  Activity,
+  Zap,
 } from "lucide-react";
 import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from "recharts";
 import api from "../services/api";
@@ -65,7 +95,7 @@ const ALL_DONATIONS = [
   { id: "DN-1005", item: "Cooked meals (80 servings)", ngo: "Anna Seva Trust", date: "15 Jun", status: "Delivered" },
 ];
 
-const AI_MATCHES = [
+const SMART_MATCHES = [
   { name: "Asha Foundation", need: "Needs winter clothing", distance: "2.1 km", score: 96 },
   { name: "Sahaya Health Collective", need: "Needs first-aid supplies", distance: "4.6 km", score: 91 },
   { name: "Deeksha Learning Circle", need: "Needs school stationery", distance: "5.8 km", score: 84 },
@@ -88,6 +118,24 @@ const DEFAULT_UPLOAD_FORM = {
   notes: "",
   suggestedNgo: "",
 };
+
+/* ── Animated Stat Card ── */
+function AnimatedStatCard({ title, value, icon, color }) {
+  const count = useCountUp(value);
+  return (
+    <div className="group rounded-3xl bg-white border border-slate-100 p-6 shadow-xl shadow-black/5 hover:shadow-2xl hover:-translate-y-0.5 transition-all duration-300">
+      <div className="flex items-center justify-between mb-4">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-400">{title}</span>
+        <div className={`flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 ${color}`}>{icon}</div>
+      </div>
+      <div className={`text-4xl font-black tabular-nums ${color}`}>{count}</div>
+      <div className="mt-2 h-1 w-full rounded-full bg-slate-100 overflow-hidden">
+        <div className={`h-full rounded-full bg-current transition-all duration-1000 ${color}`}
+          style={{ width: `${Math.min(100, (count / Math.max(value, 1)) * 100)}%`, opacity: 0.25 }} />
+      </div>
+    </div>
+  );
+}
 
 function Dashboard() {
   const userType = localStorage.getItem("user_type") || "donor";
@@ -115,10 +163,17 @@ function Dashboard() {
   const [activeDonationId, setActiveDonationId] = useState(null);
   const [matchingMode, setMatchingMode] = useState("donor");
   const [detectedItemsList, setDetectedItemsList] = useState([]);
+  const [targetNgoNeed, setTargetNgoNeed] = useState(null);
 
   // Professional UX states
   const [toast, setToast] = useState({ show: false, message: "", type: "success" });
   const [deleteDonationId, setDeleteDonationId] = useState(null);
+  const [schedulingMatchId, setSchedulingMatchId] = useState(null);
+  const [schedPickupTime, setSchedPickupTime] = useState("");
+  const [schedPickupLocation, setSchedPickupLocation] = useState("");
+  const [trackingMatch, setTrackingMatch] = useState(null);
+  const [donationSearch, setDonationSearch] = useState("");
+  const [donationFilter, setDonationFilter] = useState("All");
 
   const triggerToast = (message, type = "success") => {
     setToast({ show: true, message, type });
@@ -238,6 +293,14 @@ function Dashboard() {
       return;
     }
     
+    if (targetNgoNeed) {
+      const nonMatchingItem = detectedItemsList.find(x => String(x.itemId) !== String(targetNgoNeed.itemId));
+      if (nonMatchingItem) {
+        triggerToast(`This item is not required by the NGO. (${targetNgoNeed.ngoName} requested ${targetNgoNeed.itemName})`, "error");
+        return;
+      }
+    }
+    
     try {
       const payload = {
         items: detectedItemsList.map((item) => ({
@@ -245,7 +308,8 @@ function Dashboard() {
           quantity: parseInt(item.quantity, 10) || 1
         })),
         mode: matchingMode,
-        donation_id: activeDonationId
+        donation_id: activeDonationId,
+        ...(targetNgoNeed ? { target_ngo_request_id: parseInt(targetNgoNeed.ngoRequestId, 10) } : {})
       };
       
       const response = await api.post("donations/create/", payload, {
@@ -256,9 +320,15 @@ function Dashboard() {
         triggerToast(response.data.message || "Donations submitted successfully!");
         fetchMyDonations();
         
-        if (matchingMode === "auto") {
+        if (matchingMode === "auto" || targetNgoNeed) {
           fetchMyMatches();
-          setActiveSection("matches");
+          if (response.data.matched || targetNgoNeed) {
+            triggerToast("Donation submitted and matched directly to NGO!");
+            setActiveSection("pickup_schedule");
+          } else {
+            triggerToast("Donation submitted. No immediate matching requests found.");
+            setActiveSection("donations");
+          }
         } else {
           const firstCreated = response.data.donations?.[0];
           if (firstCreated) {
@@ -277,6 +347,7 @@ function Dashboard() {
         setUploadFileName("");
         setUploadStatus("No file uploaded yet");
         setDetectedItemsList([]);
+        setTargetNgoNeed(null);
       }
     } catch (error) {
       console.error("Failed to submit donation:", error);
@@ -300,6 +371,7 @@ function Dashboard() {
         setActiveDonationId(null);
         fetchMyMatches();
         fetchMyDonations();
+        setActiveSection("pickup_schedule");
       }
     } catch (err) {
       console.error("Match confirmation error:", err);
@@ -309,17 +381,93 @@ function Dashboard() {
 
   const handleConfirmPickup = async (matchId) => {
     const token = localStorage.getItem("token");
+    if (!schedPickupTime) {
+      triggerToast("Please select a date and time.", "error");
+      return;
+    }
+    if (!schedPickupLocation.trim()) {
+      triggerToast("Please enter a pickup location.", "error");
+      return;
+    }
     try {
-      const response = await api.post(`matching/matches/${matchId}/confirm-pickup/`, {}, {
+      const response = await api.post(`matching/matches/${matchId}/confirm-pickup/`, {
+        pickup_time: new Date(schedPickupTime).toISOString(),
+        pickup_location: schedPickupLocation
+      }, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (response.data.success) {
-        triggerToast("Pickup confirmed successfully!");
+        triggerToast("Pickup scheduled successfully!");
+        setSchedulingMatchId(null);
+        setSchedPickupTime("");
+        setSchedPickupLocation("");
         fetchMyMatches();
       }
     } catch (err) {
       console.error("Pickup confirmation error:", err);
       triggerToast("Failed to confirm pickup: " + (err.response?.data?.message || err.message), "error");
+    }
+  };
+
+  const handleDeleteMatch = async (matchId) => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    
+    if (!window.confirm("Are you sure you want to cancel and delete this match? This will restore the available item quantity.")) {
+      return;
+    }
+
+    try {
+      const response = await api.delete(`matching/matches/${matchId}/delete/`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (response.data.success) {
+        triggerToast("Match cancelled successfully!");
+        fetchMyMatches();
+        fetchMyDonations();
+      }
+    } catch (err) {
+      console.error("Match deletion error:", err);
+      triggerToast("Failed to delete match: " + (err.response?.data?.message || err.message), "error");
+    }
+  };
+
+  const handleCompleteMatch = async (matchId) => {
+    const token = localStorage.getItem("token");
+    try {
+      const response = await api.post(`matching/matches/${matchId}/complete/`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (response.data.success) {
+        triggerToast("Match marked as completed successfully!");
+        fetchMyMatches();
+        fetchMyDonations();
+        setTrackingMatch(prev => prev && prev.id === matchId ? { ...prev, status: "Completed" } : prev);
+      }
+    } catch (err) {
+      console.error("Match completion error:", err);
+      triggerToast("Failed to complete match: " + (err.response?.data?.message || err.message), "error");
+    }
+  };
+
+  const handleRunAiMatch = async (donationId) => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    try {
+      const response = await api.post("matching/run-ai-match/", {
+        donation_id: donationId
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (response.data.success) {
+        triggerToast(response.data.message || "Matching succeeded!");
+        fetchMyMatches();
+        fetchMyDonations();
+        setActiveSection("pickup_schedule");
+      }
+    } catch (err) {
+      console.error("Matching error:", err);
+      triggerToast("Matching failed: " + (err.response?.data?.message || err.message), "error");
     }
   };
 
@@ -414,7 +562,7 @@ function Dashboard() {
       if (activeSection === "donations") {
         fetchMyDonations();
       }
-      if (activeSection === "matches" || activeSection === "dashboard") {
+      if (activeSection === "matches" || activeSection === "pickup_schedule" || activeSection === "confirmed_pickups" || activeSection === "dashboard") {
         fetchMyMatches();
       }
       if (activeSection === "ngos") {
@@ -519,6 +667,12 @@ function Dashboard() {
     };
   }, [uploadPreview]);
 
+  useEffect(() => {
+    if (activeSection !== "upload" && activeSection !== "matches") {
+      setTargetNgoNeed(null);
+    }
+  }, [activeSection]);
+
   const initials = useMemo(() => {
     const name = profile?.username || profile?.name || fallbackName;
     return name
@@ -533,7 +687,9 @@ function Dashboard() {
     { key: "dashboard", label: "Dashboard", icon: BarChart3 },
     { key: "upload", label: "Upload Donation", icon: Upload },
     { key: "donations", label: "My Donations", icon: Package },
-    { key: "matches", label: "AI Matches", icon: Sparkles },
+    { key: "matches", label: "Matching", icon: Sparkles },
+    { key: "pickup_schedule", label: "Pickup Schedule", icon: Calendar },
+    { key: "confirmed_pickups", label: "Confirmed Pickups", icon: CheckCircle2 },
     { key: "ngos", label: "Find NGOs", icon: MapPin },
     { key: "settings", label: "Settings", icon: Settings },
   ];
@@ -577,24 +733,42 @@ const handleUploadFile = async (event) => {
       }
     );
 
-    console.log("AI DETECTION RESPONSE:", response.data);
+    console.log("OBJECT DETECTION RESPONSE:", response.data);
 
     const data = response.data;
     const objects = data?.objects || [];
 
     if (data?.success && objects.length > 0) {
-      const mappedList = objects.map((item, idx) => ({
-        id: `det-${Date.now()}-${idx}`,
-        itemId: item.item_id ? String(item.item_id) : "",
-        itemName: item.item_name || item.object_name,
-        category: item.category || "General",
-        quantity: String(item.quantity || 1),
-        confidence: item.confidence || 0,
-        notes: `Detected with ${Math.round((item.confidence || 0) * 100)}% confidence`
-      }));
+      const mappedList = objects.map((item, idx) => {
+        if (targetNgoNeed) {
+          return {
+            id: `det-${Date.now()}-${idx}`,
+            itemId: String(targetNgoNeed.itemId),
+            itemName: targetNgoNeed.itemName,
+            category: targetNgoNeed.category || item.category || "General",
+            quantity: String(item.quantity || 1),
+            confidence: item.confidence || 0,
+            notes: `Auto-mapped to NGO need (detected quantity: ${item.quantity || 1})`
+          };
+        }
+        return {
+          id: `det-${Date.now()}-${idx}`,
+          itemId: item.item_id ? String(item.item_id) : "",
+          itemName: item.item_name || item.object_name,
+          category: item.category || "General",
+          quantity: String(item.quantity || 1),
+          confidence: item.confidence || 0,
+          notes: `Detected with ${Math.round((item.confidence || 0) * 100)}% confidence`
+        };
+      });
       
       setDetectedItemsList(mappedList);
-      setUploadStatus(`Detected ${objects.length} items.`);
+      if (targetNgoNeed) {
+        const totalQty = mappedList.reduce((sum, item) => sum + (parseInt(item.quantity, 10) || 1), 0);
+        setUploadStatus(`Mapped detected items to ${targetNgoNeed.itemName} (Quantity: ${totalQty})`);
+      } else {
+        setUploadStatus(`Detected ${objects.length} items.`);
+      }
       setActiveDonationId(data.donation_id);
     } else {
       setDetectedItemsList([]);
@@ -607,7 +781,7 @@ const handleUploadFile = async (event) => {
     console.error("Detection API error:", error);
     setDetectedItemsList([]);
     setUploadStatus(
-      "AI detection failed. Please enter the item details manually."
+      "Object detection failed. Please enter the item details manually."
     );
   }
 
@@ -752,13 +926,165 @@ const handleUploadFile = async (event) => {
                 </div>
               </section>
 
-              {/* Statistics Grid */}
+              {/* Statistics Grid — animated counters */}
               <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                <StatCard title="Total Donations" value={donorStats.totalDonations.toString()} icon={<Heart size={20} />} />
-                <StatCard title="Available Qty" value={donorStats.availableItems.toString()} icon={<Package size={20} />} />
-                <StatCard title="Matched Items" value={donorStats.matchedItems.toString()} icon={<Sparkles size={20} />} />
-                <StatCard title="Completed" value={donorStats.completedDonations.toString()} icon={<CheckCircle2 size={20} />} />
+                {[
+                  { title: "Total Donations", val: donorStats.totalDonations, icon: <Heart size={20} />, color: "text-rose-500" },
+                  { title: "Available Qty",   val: donorStats.availableItems,  icon: <Package size={20} />, color: "text-blue-500" },
+                  { title: "Matched Items",   val: donorStats.matchedItems,    icon: <Sparkles size={20} />, color: "text-violet-500" },
+                  { title: "Completed",       val: donorStats.completedDonations, icon: <CheckCircle2 size={20} />, color: "text-emerald-500" },
+                ].map(({ title, val, icon, color }) => (
+                  <AnimatedStatCard key={title} title={title} value={val} icon={icon} color={color} />
+                ))}
               </section>
+
+              {/* Bottom: Recent Activity + Quick Actions */}
+              <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+
+                {/* Donation Tracking Overview */}
+                <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5 border border-slate-100">
+                  <div className="flex items-center justify-between mb-5">
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1b263b] text-white">
+                        <Truck size={15} />
+                      </div>
+                      <div>
+                        <h2 className="text-base font-extrabold text-[#1b263b]">Donation Tracking</h2>
+                        <p className="text-[10px] text-slate-400 font-medium">Live phase of each active donation</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setActiveSection("confirmed_pickups")}
+                      className="flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-[#1b263b] transition cursor-pointer"
+                    >
+                      View all <ArrowRight size={13} />
+                    </button>
+                  </div>
+
+                  {myMatchesList.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-12 text-center">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 mb-3">
+                        <Truck size={22} />
+                      </div>
+                      <p className="text-sm font-bold text-slate-500">No active donations to track</p>
+                      <p className="text-xs text-slate-400 mt-1">Matched items will appear here with live phase tracking</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {myMatchesList.slice(0, 4).map((match, idx) => {
+                        // Phase logic
+                        const phases = [
+                          { key: "matched",   label: "Matched" },
+                          { key: "scheduled", label: "Scheduled" },
+                          { key: "confirmed", label: "Confirmed" },
+                          { key: "completed", label: "Completed" },
+                        ];
+                        const phaseIndex =
+                          match.status === "Completed"        ? 3 :
+                          match.status === "Pickup Confirmed" ? 2 :
+                          match.status === "Pickup Pending"   ? 1 : 0;
+
+                        return (
+                          <div
+                            key={match.id || idx}
+                            onClick={() => setTrackingMatch(match)}
+                            className="rounded-2xl border border-slate-100 bg-slate-50/60 px-4 py-4 hover:bg-white hover:shadow-md hover:border-slate-200 transition duration-200 cursor-pointer group"
+                          >
+                            {/* Top row: item + NGO + status badge */}
+                            <div className="flex items-center justify-between mb-3">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1b263b] text-white shadow-sm">
+                                  <Package size={13} />
+                                </div>
+                                <div className="min-w-0">
+                                  <span className="text-sm font-extrabold text-slate-800 truncate block">{match.item_name}</span>
+                                  <div className="flex items-center gap-1 mt-0.5">
+                                    <Building2 size={10} className="text-slate-400 shrink-0" />
+                                    <span className="text-[10px] text-slate-500 truncate">{match.ngo_name}</span>
+                                    <span className="text-[10px] text-slate-400">· {match.matched_quantity} {UNIT_LABELS[match.unit] || match.unit || "unit"}</span>
+                                  </div>
+                                </div>
+                              </div>
+                              <span className="text-[9px] font-black uppercase tracking-wide text-slate-400 group-hover:text-[#1b263b] transition shrink-0 ml-2">
+                                Tap to track →
+                              </span>
+                            </div>
+
+                            {/* 4-phase stepper */}
+                            <div className="flex items-center gap-0">
+                              {phases.map((phase, i) => {
+                                const done   = i <= phaseIndex;
+                                const active = i === phaseIndex;
+                                return (
+                                  <div key={phase.key} className="flex items-center flex-1 min-w-0">
+                                    {/* Step dot + label */}
+                                    <div className="flex flex-col items-center">
+                                      <div className={`h-5 w-5 rounded-full flex items-center justify-center border-2 transition-all ${
+                                        done
+                                          ? "bg-emerald-500 border-emerald-500"
+                                          : "bg-white border-slate-200"
+                                      } ${active ? "ring-2 ring-emerald-300 ring-offset-1" : ""}`}>
+                                        {done && (
+                                          <svg className="h-2.5 w-2.5 text-white" fill="none" viewBox="0 0 12 12" stroke="currentColor" strokeWidth={3}>
+                                            <path strokeLinecap="round" strokeLinejoin="round" d="M2 6l3 3 5-5" />
+                                          </svg>
+                                        )}
+                                      </div>
+                                      <span className={`text-[8px] font-bold mt-0.5 text-center leading-tight ${done ? "text-emerald-600" : "text-slate-400"}`}>
+                                        {phase.label}
+                                      </span>
+                                    </div>
+                                    {/* Connector */}
+                                    {i < phases.length - 1 && (
+                                      <div className={`flex-1 h-0.5 mx-1 mb-3 rounded-full transition-all ${
+                                        i < phaseIndex ? "bg-emerald-400" : "bg-slate-200"
+                                      }`} />
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                {/* Quick Actions Panel */}
+                <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5 border border-slate-100 flex flex-col gap-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#e2b96f]/20 text-[#b8862f]">
+                      <Zap size={15} />
+                    </div>
+                    <h2 className="text-base font-extrabold text-[#1b263b]">Quick Actions</h2>
+                  </div>
+
+                  {[
+                    { label: "Upload a Donation", desc: "Add items via image or manual", icon: <Upload size={16} />, section: "upload", color: "bg-[#1b263b] text-white" },
+                    { label: "Find NGOs", desc: "Browse NGOs needing your items", icon: <MapPin size={16} />, section: "ngos", color: "bg-emerald-50 text-emerald-700" },
+                    { label: "Pickup Schedule", desc: "Schedule or view pickups", icon: <Calendar size={16} />, section: "pickup_schedule", color: "bg-blue-50 text-blue-700" },
+                    { label: "My Donations", desc: "Track all your submissions", icon: <Heart size={16} />, section: "donations", color: "bg-rose-50 text-rose-600" },
+                    { label: "Confirmed Pickups", desc: "View completed deliveries", icon: <CheckCircle2 size={16} />, section: "confirmed_pickups", color: "bg-violet-50 text-violet-600" },
+                  ].map((action) => (
+                    <button
+                      key={action.section}
+                      onClick={() => setActiveSection(action.section)}
+                      className="flex items-center gap-3 rounded-2xl border border-slate-100 p-3.5 hover:border-slate-200 hover:shadow-md hover:bg-slate-50 transition duration-200 text-left w-full cursor-pointer group"
+                    >
+                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${action.color}`}>
+                        {action.icon}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-extrabold text-slate-800">{action.label}</p>
+                        <p className="text-[11px] text-slate-400 font-medium truncate">{action.desc}</p>
+                      </div>
+                      <ArrowRight size={14} className="text-slate-300 group-hover:text-slate-500 transition shrink-0" />
+                    </button>
+                  ))}
+                </section>
+              </div>
+
             </div>
           )}
 
@@ -843,7 +1169,7 @@ const handleUploadFile = async (event) => {
                   </label>
                 </div>
 
-                {/* AI Detection Status Indicator */}
+                {/* Object Detection Status Indicator */}
                 <div className="mt-6">
                   {uploadStatus === "Analyzing image..." ? (
                     <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-center gap-3 animate-pulse">
@@ -854,7 +1180,7 @@ const handleUploadFile = async (event) => {
                     <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-start gap-3">
                       <span className="text-emerald-500 text-base">✓</span>
                       <div>
-                        <div className="text-xs font-black text-emerald-800">AI detection completed</div>
+                        <div className="text-xs font-black text-emerald-800">Object detection completed</div>
                         <div className="text-[11px] text-emerald-600 font-bold mt-0.5">{detectedItemsList.length} donation items detected.</div>
                       </div>
                     </div>
@@ -872,11 +1198,11 @@ const handleUploadFile = async (event) => {
                 </div>
               </section>
 
-              {/* RIGHT: AI Detection Results */}
+              {/* RIGHT: Object Detection Results */}
               <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5 border border-slate-100">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
                   <div>
-                    <h2 className="text-xl font-extrabold text-[#1b263b]">AI Detected Items</h2>
+                    <h2 className="text-xl font-extrabold text-[#1b263b]">Detected Items</h2>
                     <p className="mt-1 text-xs text-slate-500 font-medium">Verify catalog item mapping, quantities, and correct details below.</p>
                   </div>
                   <WandSparkles size={18} className="text-[#e2b96f]" />
@@ -922,6 +1248,10 @@ const handleUploadFile = async (event) => {
                               value={item.itemId}
                               onChange={(e) => {
                                 const selectedId = e.target.value;
+                                if (targetNgoNeed && selectedId && String(selectedId) !== String(targetNgoNeed.itemId)) {
+                                  triggerToast(`This item is not required by the NGO. (${targetNgoNeed.ngoName} requested ${targetNgoNeed.itemName})`, "error");
+                                  return;
+                                }
                                 const selectedItem = itemsList.find(i => String(i.id) === String(selectedId));
                                 setDetectedItemsList(current => current.map(x => x.id === item.id ? {
                                   ...x,
@@ -982,17 +1312,38 @@ const handleUploadFile = async (event) => {
                     + Add Item Manually
                   </button>
 
-                  <label className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Mode:</span>
-                    <select
-                      value={matchingMode}
-                      onChange={(e) => setMatchingMode(e.target.value)}
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#1b263b] outline-none focus:border-[#e2b96f] transition cursor-pointer"
-                    >
-                      <option value="donor">Donor Matching (Manual)</option>
-                      <option value="auto">AI Matching (Automatic)</option>
-                    </select>
-                  </label>
+                  {targetNgoNeed ? (
+                    <div className="flex items-center gap-2 bg-[#f8fafc] border border-slate-200 px-3 py-2 rounded-xl">
+                      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Mode:</span>
+                      <span className="text-xs font-black text-purple-600">Direct Donation to {targetNgoNeed.ngoName}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTargetNgoNeed(null);
+                          setDetectedItemsList([]);
+                          setUploadPreview("");
+                          setUploadFileName("");
+                          setUploadStatus("No file uploaded yet");
+                        }}
+                        className="text-[10px] font-extrabold uppercase bg-red-50 text-red-500 border border-red-200 px-2 py-0.5 rounded-lg hover:bg-red-100 transition cursor-pointer ml-1"
+                        title="Cancel direct donation mode"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <label className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Mode:</span>
+                      <select
+                        value={matchingMode}
+                        onChange={(e) => setMatchingMode(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#1b263b] outline-none focus:border-[#e2b96f] transition cursor-pointer"
+                      >
+                        <option value="donor">Matching (Manual)</option>
+                        <option value="auto">Matching (Automatic)</option>
+                      </select>
+                    </label>
+                  )}
                 </div>
 
                 {/* Submit Action */}
@@ -1039,7 +1390,7 @@ const handleUploadFile = async (event) => {
                           <div>
                             <div className="text-lg font-bold text-[#1b263b]">{item.itemName}</div>
                             <div className="mt-1 text-sm text-slate-500">{item.category} · Qty {item.quantity} · {item.condition}</div>
-                            <div className="mt-2 text-xs text-slate-500">AI suggestion: {item.notes}</div>
+                            <div className="mt-2 text-xs text-slate-500">Suggestion: {item.notes}</div>
                             <div className="mt-2 text-xs font-semibold text-[#93650f]">Suggested NGO: {item.suggestedNgo || "Auto matched"}</div>
                           </div>
                         </div>
@@ -1062,12 +1413,34 @@ const handleUploadFile = async (event) => {
 
           {activeSection === "donations" && (
             <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 mb-4 gap-3">
                 <div>
-                  <h2 className="text-xl font-extrabold text-[#1b263b]">My donations</h2>
-                  <p className="text-xs text-slate-500 mt-1">Check quantities, available balances, and statuses of your submissions.</p>
+                  <h2 className="text-xl font-extrabold text-[#1b263b]">My Donations</h2>
+                  <p className="text-xs text-slate-500 mt-1">Track quantities, statuses and history of your submissions.</p>
                 </div>
-                <span className="text-xs font-semibold text-slate-400">{myDonationsList.length} total</span>
+                {/* Search + Filter */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="Search item..."
+                      value={donationSearch}
+                      onChange={(e) => setDonationSearch(e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 pl-8 text-xs font-medium text-slate-700 outline-none focus:border-[#1b263b] focus:ring-1 focus:ring-[#1b263b]/20 w-40"
+                    />
+                    <svg className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 111 11a6 6 0 0116 0z" /></svg>
+                  </div>
+                  <select
+                    value={donationFilter}
+                    onChange={(e) => setDonationFilter(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#1b263b] outline-none focus:border-[#1b263b] focus:ring-1 focus:ring-[#1b263b]/20 transition cursor-pointer"
+                  >
+                    <option value="All">All Status</option>
+                    <option value="Available">Available</option>
+                    <option value="Partially Matched">Partially Matched</option>
+                    <option value="Fully Matched">Fully Matched</option>
+                  </select>
+                </div>
               </div>
 
               {myDonationsList.length === 0 ? (
@@ -1075,7 +1448,19 @@ const handleUploadFile = async (event) => {
                   title="No donations recorded yet"
                   text="Go to the 'Upload Item' tab to make your first donation."
                 />
-              ) : (
+              ) : (() => {
+                const filtered = myDonationsList.filter((d) => {
+                  const original = parseInt(d.quantity, 10) || 0;
+                  const remaining = parseInt(d.quantity_remaining, 10) || 0;
+                  const status = remaining === 0 ? "FULLY MATCHED" : remaining === original ? "AVAILABLE" : "PARTIALLY MATCHED";
+                  const matchesSearch = !donationSearch || (d.item_name || "").toLowerCase().includes(donationSearch.toLowerCase());
+                  const matchesFilter = donationFilter === "All" || donationFilter.toUpperCase() === status;
+                  return matchesSearch && matchesFilter;
+                });
+                if (filtered.length === 0) return (
+                  <p className="text-center text-slate-400 text-sm font-medium py-8">No donations match your search/filter.</p>
+                );
+                return (
                 <div className="overflow-x-auto mt-4">
                   <table className="w-full border-collapse text-sm text-left">
                     <thead>
@@ -1091,7 +1476,7 @@ const handleUploadFile = async (event) => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {myDonationsList.map((d) => {
+                      {filtered.map((d) => {
                         const original = parseInt(d.quantity, 10) || 0;
                         const remaining = parseInt(d.quantity_remaining, 10) || 0;
                         const matched = original - remaining;
@@ -1149,15 +1534,7 @@ const handleUploadFile = async (event) => {
                                     Delete
                                   </button>
                                 )}
-                                {remaining === 0 && (
-                                  <button
-                                    disabled
-                                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-400 cursor-not-allowed"
-                                    title="Matched donation cannot be deleted."
-                                  >
-                                    Matched
-                                  </button>
-                                )}
+
                               </div>
                             </td>
                           </tr>
@@ -1166,74 +1543,190 @@ const handleUploadFile = async (event) => {
                     </tbody>
                   </table>
                 </div>
-              )}
+                );
+              })()}
             </section>
           )}
 
-          {activeSection === "matches" && (
+          {activeSection === "matches" && activeDonationId ? (
             <div className="space-y-6">
-              {/* Potential Manual Matches (Mode 1 Select) */}
-              {potentialMatches.length > 0 && (
-                <section className="rounded-3xl bg-gradient-to-br from-[#1b263b] to-[#334862] p-6 text-white shadow-xl animate-fadeIn">
-                  <div className="flex items-center justify-between border-b border-white/10 pb-4 mb-4">
-                    <div>
-                      <h2 className="text-lg font-black text-[#e2b96f]">NGO Requests Matched (Donor Matching Mode)</h2>
-                      <p className="text-xs text-white/70 mt-1">Select an NGO request from the list below to confirm your donation match.</p>
-                    </div>
-                    <Sparkles size={18} className="text-[#e2b96f]" />
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 mt-4">
-                    {potentialMatches.map((req) => (
-                      <div key={req.ngo_request_id} className="rounded-2xl bg-white/5 border border-white/10 p-5 flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm font-bold text-white">{req.ngo_name}</span>
-                            <span className="rounded-full bg-red-500/20 px-2 py-0.5 text-[10px] font-bold text-red-300 border border-red-500/30">
-                              {req.urgency} Priority
-                            </span>
-                          </div>
-                          <div className="mt-2 text-xs text-white/70 leading-relaxed font-medium">
-                            Location: {req.location}
-                          </div>
-                          <div className="mt-2 text-xs text-[#e2b96f] font-bold">
-                            Needed: {req.quantity_required} {UNIT_LABELS[req.unit] || req.unit || "unit"} · Remaining: {req.quantity_remaining} {UNIT_LABELS[req.unit] || req.unit || "unit"}
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => handleConfirmManualMatch(req.ngo_request_id)}
-                          className="mt-5 w-full rounded-xl bg-[#e2b96f] hover:bg-[#d9aa53] text-[#1b263b] py-2.5 text-xs font-bold transition hover:-translate-y-0.5 duration-200 cursor-pointer"
-                        >
-                          Confirm Match ({req.matchable_quantity} {UNIT_LABELS[req.unit] || req.unit || "unit"})
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* Confirmed Matches List */}
               <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
                   <div>
-                    <h2 className="text-xl font-extrabold text-[#1b263b]">Confirmed Matches & Pickups</h2>
-                    <p className="text-xs text-slate-500 mt-1">Track matched distributions and confirm pickup times.</p>
+                    <button
+                      onClick={() => {
+                        setActiveDonationId(null);
+                        setPotentialMatches([]);
+                      }}
+                      className="flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-[#1b263b] transition mb-3"
+                    >
+                      ← Back to Matching Dashboard
+                    </button>
+                    <h2 className="text-xl font-extrabold text-[#1b263b]">Dual Matching Mode</h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Choose to automatically match or manually select an NGO for your donation of{" "}
+                      <span className="font-extrabold text-[#1b263b]">
+                        {(() => {
+                          const selectedDonation = myDonationsList.find(d => d.donation_id === activeDonationId);
+                          return selectedDonation ? `${selectedDonation.item_name} (Qty: ${selectedDonation.quantity_remaining})` : "your donation";
+                        })()}
+                      </span>.
+                    </p>
                   </div>
-                  <CheckCircle2 size={18} className="text-emerald-500" />
+                  <Sparkles size={18} className="text-amber-500" />
                 </div>
 
-                {myMatchesList.length === 0 ? (
+                <div className="grid gap-6 md:grid-cols-3 mt-6">
+                  {/* Left panel: Smart Match option */}
+                  <div className="md:col-span-1 rounded-2xl border border-slate-100 bg-[#f8fafc] p-5 flex flex-col justify-between hover:shadow-md transition duration-200">
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-extrabold text-[#1b263b] flex items-center gap-1.5">
+                          <Sparkles size={14} className="text-amber-500" />
+                          Smart Matching
+                        </span>
+                      </div>
+                      <p className="mt-3 text-xs text-slate-500 leading-relaxed font-semibold">
+                        Automatically pair this donation with the single highest priority NGO request based on urgency, quantity compatibility, and date.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={() => handleRunAiMatch(activeDonationId)}
+                      className="mt-6 w-full rounded-xl bg-[#1b263b] hover:bg-[#23304a] text-white py-2.5 text-xs font-bold shadow transition hover:-translate-y-0.5 duration-200 cursor-pointer"
+                    >
+                      Run Smart Match 🚀
+                    </button>
+                  </div>
+
+                  {/* Right panel: Manual Matching options */}
+                  <div className="md:col-span-2 rounded-2xl border border-slate-100 bg-[#f8fafc] p-5 flex flex-col hover:shadow-md transition duration-200">
+                    <h3 className="text-sm font-extrabold text-[#1b263b] mb-4">Manual Selection</h3>
+                    {potentialMatches.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-slate-400 font-medium italic border border-dashed border-slate-200 rounded-2xl bg-white">
+                        No active NGO requests match this item.
+                      </div>
+                    ) : (
+                      <div className="space-y-4 max-h-[300px] overflow-y-auto pr-1">
+                        {potentialMatches.map((req) => (
+                          <div key={req.ngo_request_id} className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:shadow-sm transition duration-150">
+                            <div>
+                              <div className="text-sm font-bold text-[#1b263b]">{req.ngo_name}</div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">Location: {req.location}</div>
+                              <div className="flex items-center gap-2 mt-2">
+                                {req.urgency === "High" && (
+                                  <span className="rounded-full bg-red-50 text-red-600 border border-red-200 px-2 py-0.5 text-[9px] font-bold uppercase">
+                                    High Priority
+                                  </span>
+                                )}
+                                {req.urgency === "Medium" && (
+                                  <span className="rounded-full bg-amber-50 text-[#93650f] border border-amber-200 px-2 py-0.5 text-[9px] font-bold uppercase">
+                                    Medium Priority
+                                  </span>
+                                )}
+                                {req.urgency === "Low" && (
+                                  <span className="rounded-full bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 text-[9px] font-bold uppercase">
+                                    Low Priority
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-semibold text-slate-600">
+                                  Request Qty: {req.quantity_remaining}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => handleConfirmManualMatch(req.ngo_request_id)}
+                              className="rounded-xl bg-[#e2b96f] hover:bg-[#d9aa53] text-[#1b263b] px-3.5 py-2 text-xs font-black transition cursor-pointer self-start sm:self-center"
+                            >
+                              Confirm Match
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+            </div>
+          ) : activeSection === "matches" ? (
+            <div className="space-y-6">
+              <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-[#1b263b]">Run Matching</h2>
+                    <p className="text-xs text-slate-500 mt-1">Select any of your available donations to automatically match with the most suitable NGO request.</p>
+                  </div>
+                  <Sparkles size={18} className="text-amber-500" />
+                </div>
+
+                {myDonationsList.filter(d => parseInt(d.quantity_remaining, 10) > 0).length === 0 ? (
                   <EmptyState
-                    title="No confirmed matches found"
-                    text="Your confirmed matches and pickup details will appear here once matching operations complete."
+                    title="No unmatched donations available"
+                    text="All of your current donations are already matched or distributed. Upload a new donation to run matching!"
+                  />
+                ) : (
+                  <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 mt-6">
+                    {myDonationsList.filter(d => parseInt(d.quantity_remaining, 10) > 0).map((donation) => (
+                      <div key={donation.donation_id} className="rounded-2xl border border-slate-100 bg-[#f8fafc] p-5 flex flex-col justify-between hover:shadow-md transition duration-200">
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-base font-extrabold text-[#1b263b]">{donation.item_name}</span>
+                            <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-[#93650f] uppercase tracking-wide">
+                              Available
+                            </span>
+                          </div>
+                          <div className="mt-2 text-xs text-slate-500 font-semibold">
+                            Category: {donation.category || "General"}
+                          </div>
+                          <div className="mt-2 text-xs text-slate-700 font-bold">
+                            Quantity Available: {donation.quantity_remaining} {UNIT_LABELS[donation.unit] || donation.unit || "units"}
+                          </div>
+                        </div>
+
+                        <div className="mt-5 flex gap-2">
+                          <button
+                            onClick={() => handleFindMatchesForDonation(donation.donation_id)}
+                            className="flex-1 rounded-xl bg-[#e2b96f] hover:bg-[#d9aa53] text-[#1b263b] py-2.5 text-xs font-black shadow transition hover:-translate-y-0.5 duration-200 cursor-pointer text-center"
+                          >
+                            Manual Match
+                          </button>
+                          <button
+                            onClick={() => handleRunAiMatch(donation.donation_id)}
+                            className="flex-1 rounded-xl bg-[#1b263b] hover:bg-[#23304a] text-white py-2.5 text-xs font-bold shadow transition hover:-translate-y-0.5 duration-200 cursor-pointer text-center"
+                          >
+                            Smart Match 🚀
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          ) : null}
+
+          {activeSection === "pickup_schedule" && (
+            <div className="space-y-6">
+              <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-[#1b263b]">Pickup Schedule</h2>
+                    <p className="text-xs text-slate-500 mt-1">Specify date, time, and pickup locations for your matched donations.</p>
+                  </div>
+                  <Calendar size={18} className="text-purple-500" />
+                </div>
+
+                {myMatchesList.filter(m => m.status === 'Matched').length === 0 ? (
+                  <EmptyState
+                    title="No pending pickup schedules"
+                    text="Matches that are waiting to be scheduled will appear here once matching operations complete."
                   />
                 ) : (
                   <div className="space-y-4">
-                    {myMatchesList.map((match) => (
+                    {myMatchesList.filter(m => m.status === 'Matched').map((match) => (
                       <div key={match.id} className="rounded-2xl border border-slate-100 bg-[#f8fafc] p-5">
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                          <div>
+                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                          <div className="flex-1">
                             <div className="flex items-center gap-2">
                               <span className="text-base font-extrabold text-[#1b263b]">{match.item_name}</span>
                               <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
@@ -1260,27 +1753,156 @@ const handleUploadFile = async (event) => {
                                 </span>
                               )}
                             </div>
-                            <div className="mt-2 text-xs text-[#93650f] font-semibold">
-                              Pickup Time: {match.pickup_time ? new Date(match.pickup_time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "TBD"}
+                          </div>
+
+                          <div className="w-full sm:w-auto">
+                            {schedulingMatchId === match.id ? (
+                              <div className="p-4 bg-white border border-purple-100 rounded-2xl space-y-3 shadow-sm max-w-sm w-full">
+                                <div className="text-xs font-bold text-slate-800">Schedule Pickup Details</div>
+                                
+                                <div>
+                                  <label className="block text-[10px] uppercase font-bold text-slate-400">Date & Time</label>
+                                  <input 
+                                    type="datetime-local" 
+                                    value={schedPickupTime}
+                                    onChange={(e) => setSchedPickupTime(e.target.value)}
+                                    className="mt-1 w-full rounded-xl border border-slate-200 bg-[#f8fafc] px-3 py-2 text-xs outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600/30"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[10px] uppercase font-bold text-slate-400">Pickup Location</label>
+                                  <input 
+                                    type="text" 
+                                    placeholder="Enter pickup address / location"
+                                    value={schedPickupLocation}
+                                    onChange={(e) => setSchedPickupLocation(e.target.value)}
+                                    className="mt-1 w-full rounded-xl border border-slate-200 bg-[#f8fafc] px-3 py-2 text-xs outline-none focus:border-purple-600 focus:ring-1 focus:ring-purple-600/30"
+                                  />
+                                </div>
+
+                                <div className="flex gap-2 justify-end pt-1">
+                                  <button 
+                                    onClick={() => setSchedulingMatchId(null)}
+                                    className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button 
+                                    onClick={() => handleConfirmPickup(match.id)}
+                                    className="rounded-xl bg-[#1b263b] hover:bg-[#23304a] text-white px-3 py-1.5 text-[10px] font-bold shadow transition cursor-pointer"
+                                  >
+                                    Submit
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto justify-end items-stretch sm:items-center">
+                                <button
+                                  onClick={() => {
+                                    setSchedulingMatchId(match.id);
+                                    setSchedPickupLocation(match.ngo_location || "");
+                                    setSchedPickupTime(match.pickup_time ? new Date(match.pickup_time).toISOString().substring(0, 16) : "");
+                                  }}
+                                  className="w-full sm:w-auto rounded-xl bg-[#1b263b] hover:bg-[#23304a] text-white px-4 py-2.5 text-xs font-bold shadow transition hover:-translate-y-0.5 duration-200 cursor-pointer"
+                                >
+                                  Schedule Pickup
+                                </button>
+                                <button
+                                  onClick={() => setTrackingMatch(match)}
+                                  className="w-full sm:w-auto rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white px-4 py-2.5 text-xs font-bold transition hover:-translate-y-0.5 duration-200 cursor-pointer flex items-center gap-1.5"
+                                >
+                                  <Truck size={12} /> Track
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteMatch(match.id)}
+                                  className="w-full sm:w-auto rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-600 px-4 py-2.5 text-xs font-bold transition duration-200 cursor-pointer"
+                                >
+                                  Delete Match
+                                </button>
+
+
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeSection === "confirmed_pickups" && (
+            <div className="space-y-6">
+              <section className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-[#1b263b]">Confirmed Pickups</h2>
+                    <p className="text-xs text-slate-500 mt-1">Track scheduled and confirmed pickups, or complete them once distributed.</p>
+                  </div>
+                  <CheckCircle2 size={18} className="text-emerald-500" />
+                </div>
+
+                {myMatchesList.filter(m => m.status === 'Pickup Confirmed' || m.status === 'Completed').length === 0 ? (
+                  <EmptyState
+                    title="No confirmed pickups"
+                    text="Your confirmed pickups will appear here once you schedule them under the 'Pickup Schedule' tab."
+                  />
+                ) : (
+                  <div className="space-y-4">
+                    {myMatchesList.filter(m => m.status === 'Pickup Confirmed' || m.status === 'Completed').map((match) => (
+                      <div key={match.id} className="rounded-2xl border border-slate-100 bg-[#f8fafc] p-5">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-base font-extrabold text-[#1b263b]">{match.item_name}</span>
+                              <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                                {match.matched_quantity} {UNIT_LABELS[match.unit] || match.unit || "unit"}
+                              </span>
+                            </div>
+                            <div className="mt-1 text-xs text-slate-500">
+                              Matched with <span className="font-bold text-[#1b263b]">{match.ngo_name}</span> · {match.ngo_location}
+                            </div>
+                            <div className="mt-2 text-xs text-[#93650f] font-semibold space-y-1">
+                              <div>
+                                Pickup Time: {match.pickup_time ? new Date(match.pickup_time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "TBD"}
+                              </div>
+                              {match.pickup_location && (
+                                <div className="text-slate-600">
+                                  Pickup Location: <span className="font-bold text-slate-800">{match.pickup_location}</span>
+                                </div>
+                              )}
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-3">
-                            <span className={`rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider border ${
-                              match.status === 'Pickup Confirmed' ? 'bg-emerald-50 text-emerald-600 border-emerald-200' :
-                              match.status === 'Cancelled' ? 'bg-red-50 text-red-600 border-red-200' : 'bg-amber-50 text-[#93650f] border-amber-200'
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                            <span className={`self-start rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider border ${
+                              match.status === 'Completed'
+                                ? 'bg-slate-100 text-slate-500 border-slate-200'
+                                : 'bg-emerald-50 text-emerald-600 border-emerald-200'
                             }`}>
                               {match.status}
                             </span>
 
-                            {!match.pickup_confirmed && match.status !== 'Cancelled' && (
+                            {match.status === 'Pickup Confirmed' ? (
                               <button
-                                onClick={() => handleConfirmPickup(match.id)}
-                                className="rounded-xl bg-[#1b263b] hover:bg-[#23304a] text-white px-4 py-2 text-xs font-bold shadow transition hover:-translate-y-0.5 duration-200 cursor-pointer"
+                                onClick={() => handleCompleteMatch(match.id)}
+                                className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold shadow transition hover:-translate-y-0.5 duration-200 cursor-pointer"
                               >
-                                Confirm Pickup Time
+                                Complete Pickup
                               </button>
+                            ) : (
+                              <span className="text-xs font-bold text-slate-400 mr-2">Delivered</span>
                             )}
+
+                            <button
+                              onClick={() => setTrackingMatch(match)}
+                              className="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white px-4 py-2 text-xs font-bold transition hover:-translate-y-0.5 duration-200 cursor-pointer flex items-center gap-1.5"
+                            >
+                              <Truck size={12} /> Track
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -1355,17 +1977,46 @@ const handleUploadFile = async (event) => {
                                       {req.category}
                                     </div>
                                   </div>
-                                  <div className="text-right">
-                                    <div className="text-xs font-black text-[#93650f]">
-                                      Remaining: {req.quantity_remaining}
+                                  <div className="flex items-center gap-3">
+                                    <div className="text-right">
+                                      <div className="text-xs font-black text-[#93650f]">
+                                        Remaining: {req.quantity_remaining}
+                                      </div>
+                                      <span className={`inline-block mt-1 rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${
+                                        req.urgency === "High" ? "bg-red-50 text-red-600 border border-red-200" :
+                                        req.urgency === "Medium" ? "bg-amber-50 text-[#93650f] border border-amber-200" :
+                                        "bg-slate-100 text-slate-600 border border-slate-200"
+                                      }`}>
+                                        {req.urgency}
+                                      </span>
                                     </div>
-                                    <span className={`inline-block mt-1 rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${
-                                      req.urgency === "High" ? "bg-red-50 text-red-600 border border-red-200" :
-                                      req.urgency === "Medium" ? "bg-amber-50 text-[#93650f] border border-amber-200" :
-                                      "bg-slate-100 text-slate-600 border border-slate-200"
-                                    }`}>
-                                      {req.urgency}
-                                    </span>
+                                    <button
+                                      onClick={() => {
+                                        if (req.item) {
+                                          setMatchingMode("auto");
+                                          setTargetNgoNeed({
+                                            ngoRequestId: String(req.id),
+                                            itemId: String(req.item),
+                                            itemName: req.item_name,
+                                            ngoName: ngo.ngo_name,
+                                            quantity: req.quantity_remaining
+                                          });
+                                          setDetectedItemsList([{
+                                            id: `manual-ngo-${Date.now()}`,
+                                            itemId: String(req.item),
+                                            itemName: req.item_name,
+                                            category: req.category || "General",
+                                            quantity: String(req.quantity_remaining),
+                                            confidence: null,
+                                            notes: `Specifically donating to fulfill ${ngo.ngo_name}'s request`
+                                          }]);
+                                          setActiveSection("upload");
+                                        }
+                                      }}
+                                      className="rounded-xl bg-[#1b263b] hover:bg-[#23304a] text-white px-3 py-2 text-xs font-bold transition cursor-pointer"
+                                    >
+                                      Donate
+                                    </button>
                                   </div>
                                 </div>
                               ))}
@@ -1450,6 +2101,172 @@ const handleUploadFile = async (event) => {
         </div>
       )}
 
+      {/* 6. DONATION PROGRESS TRACKING MODAL */}
+      {trackingMatch && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 animate-fadeIn p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-slate-100 shadow-2xl relative overflow-hidden animate-scaleUp">
+            
+            {/* Close Button */}
+            <button 
+              onClick={() => setTrackingMatch(null)}
+              className="absolute right-4 top-4 p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition duration-150 cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+
+            {/* Header */}
+            <div className="flex items-center gap-3 border-b border-slate-100 pb-4 mb-6">
+              <div className="p-3 bg-slate-100 text-slate-800 rounded-2xl">
+                <Package size={22} />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-800 leading-tight">Donation Tracking</h3>
+                <p className="text-[11px] text-slate-500 font-medium mt-0.5">Follow the current progress of your donation</p>
+              </div>
+            </div>
+
+            {/* Timeline */}
+            {(() => {
+              const textHighlight = "text-slate-900 font-extrabold";
+              const circleBg = "bg-emerald-600";
+              const dateBadgeBg = "bg-slate-100 text-slate-800 border-slate-200";
+              
+              return (
+                <div className="space-y-6 relative pl-8 before:absolute before:left-3.5 before:top-2 before:bottom-2 before:w-[2px] before:bg-slate-200">
+                  
+                  {/* Step 1: Donation Matched */}
+                  <div className="relative">
+                    <span className={`absolute -left-8 top-0 h-7 w-7 rounded-full ${circleBg} text-white border-2 border-white flex items-center justify-center shadow-md`}>
+                      <CheckCircle2 size={14} />
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className={`text-sm ${textHighlight}`}>Donation Matched</span>
+                        <span className="rounded bg-emerald-50 text-emerald-600 border border-emerald-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">Completed</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">Your donation has been matched with an NGO.</p>
+                    </div>
+                  </div>
+
+                  {/* Step 2: NGO Accepted */}
+                  <div className="relative">
+                    <span className={`absolute -left-8 top-0 h-7 w-7 rounded-full ${circleBg} text-white border-2 border-white flex items-center justify-center shadow-md`}>
+                      <CheckCircle2 size={14} />
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className={`text-sm ${textHighlight}`}>NGO Accepted</span>
+                        <span className="rounded bg-emerald-50 text-emerald-600 border border-emerald-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">Completed</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">The NGO has accepted the donation for collection.</p>
+                    </div>
+                  </div>
+
+                  {/* Step 3: Pickup Scheduled */}
+                  {(() => {
+                    const isScheduled = trackingMatch.status === 'Pickup Confirmed' || trackingMatch.status === 'Completed';
+                    return (
+                      <div className="relative">
+                        {isScheduled ? (
+                          <span className={`absolute -left-8 top-0 h-7 w-7 rounded-full ${circleBg} text-white border-2 border-white flex items-center justify-center shadow-md`}>
+                            <CheckCircle2 size={14} />
+                          </span>
+                        ) : (
+                          <span className="absolute -left-8 top-0 h-7 w-7 rounded-full bg-slate-100 text-slate-400 border-2 border-slate-200 flex items-center justify-center shadow-sm">
+                            <Calendar size={14} />
+                          </span>
+                        )}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className={`text-sm ${isScheduled ? textHighlight : 'text-slate-600 font-bold'}`}>Pickup Scheduled</span>
+                            {isScheduled ? (
+                              <span className="rounded bg-emerald-50 text-emerald-600 border border-emerald-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">Completed</span>
+                            ) : (
+                              <span className="rounded bg-slate-50 text-slate-400 border border-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">Pending</span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {isScheduled ? 'The NGO has scheduled the pickup.' : 'The NGO is waiting for the pickup to be scheduled.'}
+                          </p>
+                          {isScheduled && trackingMatch.pickup_time && (
+                            <div className={`mt-2 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 text-[11px] font-extrabold shadow-sm ${dateBadgeBg}`}>
+                              <Calendar size={12} />
+                              {new Date(trackingMatch.pickup_time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} • {new Date(trackingMatch.pickup_time).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Step 4: Donation Completed */}
+                  {(() => {
+                    const isCompleted = trackingMatch.status === 'Completed';
+                    return (
+                      <div className="relative">
+                        {isCompleted ? (
+                          <span className={`absolute -left-8 top-0 h-7 w-7 rounded-full ${circleBg} text-white border-2 border-white flex items-center justify-center shadow-md`}>
+                            <CheckCircle2 size={14} />
+                          </span>
+                        ) : (
+                          <span className="absolute -left-8 top-0 h-7 w-7 rounded-full bg-slate-100 text-slate-400 border-2 border-slate-200 flex items-center justify-center shadow-sm">
+                            <Truck size={14} />
+                          </span>
+                        )}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className={`text-sm ${isCompleted ? textHighlight : 'text-slate-600 font-bold'}`}>Donation Completed</span>
+                            {isCompleted ? (
+                              <span className="rounded bg-emerald-50 text-emerald-600 border border-emerald-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">Completed</span>
+                            ) : (
+                              <span className="rounded bg-slate-50 text-slate-400 border border-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">Pending</span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">The donation has been delivered successfully.</p>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                </div>
+              );
+            })()}
+
+            {/* NGO Information Footer */}
+            <div className="mt-8 pt-6 border-t border-slate-100 space-y-4">
+              <div className="flex items-center gap-2 text-slate-700 font-extrabold text-xs">
+                <Building2 size={16} className="text-slate-400" />
+                <span>NGO Information</span>
+              </div>
+              <div className="bg-[#f8fafc] border border-slate-100 rounded-2xl p-4 grid grid-cols-2 gap-4">
+                <div>
+                  <span className="block text-[9px] uppercase font-bold text-slate-400 tracking-wider">NGO Name</span>
+                  <span className="text-xs font-black text-slate-800 mt-0.5 block">{trackingMatch.ngo_name}</span>
+                </div>
+                <div>
+                  <span className="block text-[9px] uppercase font-bold text-slate-400 tracking-wider">Location</span>
+                  <span className="text-xs font-bold text-slate-600 mt-0.5 block">{trackingMatch.ngo_location}</span>
+                </div>
+              </div>
+
+              {trackingMatch.status === 'Pickup Confirmed' && (
+                <div className="mt-6 pt-4 border-t border-slate-100 animate-slideUp">
+                  <button
+                    onClick={async () => {
+                      await handleCompleteMatch(trackingMatch.id);
+                    }}
+                    className="w-full rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white py-3.5 text-xs font-bold shadow-lg transition duration-200 cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <CheckCircle2 size={16} /> Complete Pickup (Delivered)
+                  </button>
+                </div>
+              )}
+            </div>
+
+          </div>
+        </div>
+      )}
+
       {/* Professional Toast Popup */}
       {toast.show && (
         <div className={`fixed bottom-6 right-6 px-5 py-3.5 rounded-2xl shadow-2xl z-50 flex items-center gap-2.5 border text-xs font-bold transition-all duration-300 animate-slideUp text-white ${
@@ -1461,6 +2278,8 @@ const handleUploadFile = async (event) => {
           <span>{toast.message}</span>
         </div>
       )}
+
+
     </div>
   );
 }

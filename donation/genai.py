@@ -206,21 +206,30 @@ def normalize_objects_with_llm(detected_names):
         client = genai.Client(api_key=api_key)
         
         prompt = f"""
-You are a mapping assistant for a donation management system.
+You are a strict catalog-mapping assistant for a donation management system.
 We have a controlled catalog of donation items:
 {json.dumps(catalog_items)}
 
-Your task is to map each of the detected objects below to the best matching catalog item.
+Your task is to map each detected object name to the SINGLE BEST matching catalog item.
 Detected objects:
 {json.dumps(detected_names)}
 
-Rules:
-1. For each detected object, find the single best matching catalog item (case-insensitive, handling plural/singular, suffixes, or synonyms, e.g. "books" -> "Book", "shoes" -> "Shoes", "notebook" -> "Notebook", "t-shirt" -> "T-Shirt").
-2. If a detected object does not match any catalog item, map it to null (mapped_name = null, item_id = null, category = null).
-3. Do NOT invent new catalog items.
-4. Do not include confidence or quantity.
+Critical Mapping Rules:
+1. PREFER EXACT OR NEAR-EXACT matches above all else.
+   - "book", "books", "novel", "storybook", "hardcover", "paperback" -> "Book" (id=10). NOTE: Book is a printed publication, NOT a writing notebook.
+   - "notebook", "blank notebook", "writing pad", "notepad", "exercise book" -> "Notebook" (id=11). A Notebook is blank pages for writing.
+   - "textbook", "school book", "educational book" -> "Textbook" (id=12)
+   - "shirt", "shirts" -> "Shirt"; "t-shirt", "tshirt", "tee" -> "T-Shirt"
+   - "shoes", "sneakers", "boots", "footwear" -> "Shoes"
+   - "rice", "rice grains", "rice bag" -> "Rice"
+   - "blanket", "blankets", "quilt" -> "Blanket"
+2. Do NOT confuse similar-sounding items. Book ≠ Notebook ≠ Textbook.
+3. Match plural/singular forms correctly (e.g. "books" -> "Book").
+4. If a detected object does not match any catalog item, map it to null.
+5. Do NOT invent new catalog items.
+6. Do not include confidence or quantity in your response.
 
-Return ONLY JSON in this format:
+Return ONLY JSON in this exact format:
 {{
     "mappings": [
         {{

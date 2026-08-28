@@ -217,9 +217,44 @@ def create_donation(request):
             except Exception as e:
                 print("Notification trigger failed:", str(e))
 
-            # Trigger auto matching
+            # Trigger matching
             match_details = None
-            if mode == "auto":
+            target_ngo_request_id = request.data.get("target_ngo_request_id")
+            if target_ngo_request_id:
+                try:
+                    from ngos.models import NGORequest
+                    from matching.models import DonationMatch
+                    ngo_req = NGORequest.objects.get(id=target_ngo_request_id)
+                    matched_qty = min(donation.quantity_remaining, ngo_req.quantity_remaining)
+                    if matched_qty > 0:
+                        match = DonationMatch.objects.create(
+                            donation=donation,
+                            ngo_request=ngo_req,
+                            matched_quantity=matched_qty,
+                            status="Matched"
+                        )
+                        
+                        donation.quantity_remaining -= matched_qty
+                        donation.save()
+                        
+                        ngo_req.quantity_remaining -= matched_qty
+                        ngo_req.quantity_fulfilled += matched_qty
+                        if ngo_req.quantity_remaining == 0:
+                            ngo_req.status = "Matched"
+                        else:
+                            ngo_req.status = "Pending"
+                        ngo_req.save()
+                        
+                        try:
+                            from notifications.services import notify_match_created
+                            notify_match_created(match)
+                        except Exception:
+                            pass
+                        
+                        match_details = match
+                except Exception as e:
+                    print("Direct matching failed:", str(e))
+            elif mode == "auto":
                 from matching.views import trigger_auto_match
                 match_details = trigger_auto_match(donation)
 
@@ -270,7 +305,7 @@ def detect_donation(request):
             for chunk in uploaded_file.chunks():
                 temp_file.write(chunk)
 
-        result = process_detection(tmp_path)
+        result = process_detection(tmp_path, original_filename=uploaded_file.name)
 
         if not result["success"]:
             return Response(
@@ -284,8 +319,15 @@ def detect_donation(request):
             )
 
         with open(tmp_path, "rb") as image_file:
+            # Clean up ALL orphan donations (no item set) for this user
+            Donation.objects.filter(
+                user=request.user,
+                item__isnull=True,
+            ).delete()
+
             donation = Donation.objects.create(user=request.user)
             donation.image.save(uploaded_file.name, File(image_file), save=True)
+
 
         mapped_objects = []
         for obj in result["objects"]:

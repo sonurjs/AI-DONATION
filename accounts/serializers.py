@@ -207,6 +207,12 @@ class LoginSerializer(serializers.Serializer):
                     "This account is not registered as an NGO."
                 )
 
+        elif user_type == "ADMIN":
+            if not user.is_staff and not user.is_superuser:
+                raise serializers.ValidationError(
+                    "This account does not have Admin privileges."
+                )
+
         else:
             raise serializers.ValidationError(
                 "Invalid user type."

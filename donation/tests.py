@@ -4,25 +4,18 @@ from donation.detection_service import process_detection
 
 class FallbackDetectionTestCase(TestCase):
 
-    @patch('donation.detection_service.detect_image_with_rtdetr')
-    @patch('donation.detection_service.detect_image_with_yolo')
+    @patch('donation.genai.detect_image_with_genai')
     @patch('donation.genai.normalize_objects_with_llm')
-    def test_pipeline_multi_object_overlap(self, mock_llm_norm, mock_yolo, mock_rtdetr):
+    def test_pipeline_multi_object_overlap(self, mock_llm_norm, mock_genai):
         from donation.models import Item
         # Setup catalog items
         item_shirt, _ = Item.objects.get_or_create(name="Shirt", defaults={"category": "Clothing"})
         item_shoes, _ = Item.objects.get_or_create(name="Shoes", defaults={"category": "Footwear"})
 
-        # Mock RT-DETR detections
-        mock_rtdetr.return_value = [
-            {"object_name": "shirt", "confidence": 0.85, "bbox": {"x1": 10, "y1": 10, "x2": 50, "y2": 50}},
-            {"object_name": "shirt", "confidence": 0.90, "bbox": {"x1": 60, "y1": 60, "x2": 100, "y2": 100}}
-        ]
-
-        # Mock YOLO detections
-        mock_yolo.return_value = [
-            {"object_name": "shirt", "confidence": 0.95, "bbox": {"x1": 12, "y1": 12, "x2": 48, "y2": 48}},  # Overlaps with shirt 1
-            {"object_name": "shoes", "confidence": 0.75, "bbox": {"x1": 200, "y1": 200, "x2": 250, "y2": 250}}
+        # Mock Gemini detections
+        mock_genai.return_value = [
+            {"object_name": "shirt", "confidence": 0.95, "quantity": 2},
+            {"object_name": "shoes", "confidence": 0.75, "quantity": 1}
         ]
 
         # Mock LLM normalization map
@@ -35,7 +28,7 @@ class FallbackDetectionTestCase(TestCase):
         result = process_detection("dummy.jpg")
 
         self.assertTrue(result["success"])
-        self.assertEqual(result["model_used"], "RT-DETR+YOLO")
+        self.assertEqual(result["model_used"], "Gemini")
         self.assertEqual(len(result["objects"]), 2)
 
         # Get results
@@ -202,25 +195,27 @@ class MultiDonationMatchingIntegrationTestCase(APITestCase):
         donation_book.refresh_from_db()
 
         self.assertEqual(self.req_a.quantity_remaining, 0)
-        self.assertEqual(self.req_a.status, "Fulfilled")
+        self.assertEqual(self.req_a.status, "Matched")
 
-        self.assertEqual(self.req_b.quantity_remaining, 2)
-        self.assertEqual(self.req_b.status, "Matched")
+        # Under the new single-match logic, req_b is NOT matched automatically in this run
+        self.assertEqual(self.req_b.quantity_remaining, 5)
+        self.assertEqual(self.req_b.status, "Pending")
 
-        self.assertEqual(donation_book.quantity_remaining, 0)
+        # Since only req_a was matched, the book donation should have 3 remaining
+        self.assertEqual(donation_book.quantity_remaining, 3)
 
         # LAPTOP verification
         self.req_c.refresh_from_db()
         donation_laptop.refresh_from_db()
 
         self.assertEqual(self.req_c.quantity_remaining, 2)
-        self.assertEqual(self.req_c.status, "Matched")
+        self.assertEqual(self.req_c.status, "Pending")
 
         self.assertEqual(donation_laptop.quantity_remaining, 0)
 
         # Verify DonationMatch records
         matches = DonationMatch.objects.filter(donation__user=self.donor)
-        self.assertEqual(matches.count(), 3)
+        self.assertEqual(matches.count(), 2)  # 1 for Book (NGO A), 1 for Laptop (NGO C)
 
         match_a = matches.filter(ngo_request=self.req_a).first()
         match_b = matches.filter(ngo_request=self.req_b).first()
@@ -229,8 +224,7 @@ class MultiDonationMatchingIntegrationTestCase(APITestCase):
         self.assertIsNotNone(match_a)
         self.assertEqual(match_a.matched_quantity, 2)
 
-        self.assertIsNotNone(match_b)
-        self.assertEqual(match_b.matched_quantity, 3)
+        self.assertIsNone(match_b)  # Should not have matched NGO B
 
         self.assertIsNotNone(match_c)
         self.assertEqual(match_c.matched_quantity, 1)

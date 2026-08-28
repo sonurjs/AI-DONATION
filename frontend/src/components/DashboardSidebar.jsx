@@ -20,7 +20,7 @@ export default function DashboardSidebar({ navItems, activeSection, setActiveSec
           <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-2">
               <span className="text-xl">🤝</span>
-              <span className="text-lg font-extrabold text-white tracking-tight">DonateAI</span>
+              <span className="text-lg font-extrabold text-white tracking-tight">DonateBridge</span>
             </div>
             <p className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Intelligent Donation</p>
           </div>
@@ -45,7 +45,7 @@ export default function DashboardSidebar({ navItems, activeSection, setActiveSec
                   setActiveSection(key);
                   setIsOpen(false); // Close sidebar on selection (mobile)
                 }}
-                className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 cursor-pointer ${
+                className={`w-full flex items-center text-left gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 cursor-pointer ${
                   isActive
                     ? "bg-[#e2b96f] text-[#0f172a] shadow-lg shadow-[#e2b96f]/10"
                     : "text-slate-400 hover:bg-slate-800/60 hover:text-white"
@@ -62,7 +62,7 @@ export default function DashboardSidebar({ navItems, activeSection, setActiveSec
         <div className="p-4 border-t border-slate-800">
           <button
             onClick={onLogout}
-            className="w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold text-rose-400 hover:bg-rose-950/30 hover:text-rose-300 transition-all duration-200 cursor-pointer"
+            className="w-full flex items-center text-left gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold text-rose-400 hover:bg-rose-950/30 hover:text-rose-300 transition-all duration-200 cursor-pointer"
           >
             <LogOut size={18} />
             Logout

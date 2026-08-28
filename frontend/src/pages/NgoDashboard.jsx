@@ -1,4 +1,43 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+/* ── Animated counter for NGO ── */
+function useCountUp(target, duration = 1200) {
+  const [val, setVal] = useState(0);
+  const prev = useRef(0);
+  useEffect(() => {
+    const from = prev.current;
+    const diff = target - from;
+    if (diff === 0) return;
+    let start = null;
+    const step = (ts) => {
+      if (!start) start = ts;
+      const p = Math.min((ts - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setVal(Math.round(from + diff * eased));
+      if (p < 1) requestAnimationFrame(step);
+      else prev.current = target;
+    };
+    requestAnimationFrame(step);
+  }, [target, duration]);
+  return val;
+}
+
+function AnimatedNgoCard({ title, val, icon, color }) {
+  const count = useCountUp(val);
+  return (
+    <div className="rounded-3xl bg-white border border-slate-100 p-6 shadow-xl shadow-black/5 hover:shadow-2xl hover:-translate-y-0.5 transition-all duration-300">
+      <div className="flex items-center justify-between mb-4">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-400">{title}</span>
+        <div className={`flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 ${color}`}>{icon}</div>
+      </div>
+      <div className={`text-4xl font-black tabular-nums ${color}`}>{count}</div>
+      <div className="mt-2 h-1 w-full rounded-full bg-slate-100 overflow-hidden">
+        <div className={`h-full rounded-full bg-current transition-all duration-1000 ${color}`}
+          style={{ width: `${Math.min(100, (count / Math.max(val, 1)) * 100)}%`, opacity: 0.2 }} />
+      </div>
+    </div>
+  );
+}
 import { Navigate, useSearchParams } from "react-router-dom";
 import {
   Package,
@@ -12,6 +51,13 @@ import {
   Globe,
   Database,
   ArrowRightLeft,
+  Users,
+  X,
+  Truck,
+  Activity,
+  ArrowRight,
+  Zap,
+  User,
 } from "lucide-react";
 import api from "../services/api";
 import NgoLayout from "../components/NgoLayout";
@@ -82,6 +128,7 @@ export default function NgoDashboard() {
     language: "English",
   });
   const [savingProfile, setSavingProfile] = useState(false);
+  const [trackingMatch, setTrackingMatch] = useState(null);
 
   // Professional UX states
   const [toast, setToast] = useState({ show: false, message: "", type: "success" });
@@ -134,6 +181,24 @@ export default function NgoDashboard() {
     }
   };
 
+  const handleCompleteMatch = async (matchId) => {
+    const activeToken = localStorage.getItem("token");
+    try {
+      const response = await api.post(`matching/matches/${matchId}/complete/`, {}, {
+        headers: { Authorization: `Bearer ${activeToken}` }
+      });
+      if (response.data.success) {
+        triggerToast("Match marked as completed successfully!");
+        fetchMatches();
+        fetchRequests();
+        setTrackingMatch(prev => prev && prev.id === matchId ? { ...prev, status: "Completed" } : prev);
+      }
+    } catch (err) {
+      console.error("Match completion error:", err);
+      triggerToast("Failed to complete match: " + (err.response?.data?.message || err.message), "error");
+    }
+  };
+
   // Fetch initial data
   useEffect(() => {
     async function loadData() {
@@ -145,9 +210,8 @@ export default function NgoDashboard() {
 
       // Load Profile & check NGO status
       try {
-        const profileRes = await api.get("accounts/profile/", {
+        const profileRes = await api.get("accounts/profile/?user_type=NGO", {
           headers: { Authorization: `Bearer ${activeToken}` },
-          params: { user_type: "NGO" },
         });
         const data = profileRes.data;
 
@@ -314,6 +378,37 @@ export default function NgoDashboard() {
     setCancelRequestId(id);
   };
 
+  // Handle request reopening
+  const handleReopenRequest = async (id) => {
+    const activeToken = localStorage.getItem("token");
+    try {
+      await api.put(`ngos/requests/${id}/`, { status: "Pending" }, {
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      triggerToast("Request re-opened successfully.");
+      await fetchRequests();
+    } catch (err) {
+      console.error("Could not reopen request:", err);
+      triggerToast("Failed to reopen request on the server.", "error");
+    }
+  };
+
+  // Handle request received (Mark as Fulfilled)
+  const handleReceiveRequest = async (id) => {
+    const activeToken = localStorage.getItem("token");
+    try {
+      await api.put(`ngos/requests/${id}/`, { status: "Fulfilled" }, {
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      triggerToast("Request marked as Received/Fulfilled!");
+      await fetchRequests();
+      await fetchMatches();
+    } catch (err) {
+      console.error("Could not complete request received status:", err);
+      triggerToast("Failed to mark request as received: " + (err.response?.data?.message || err.message), "error");
+    }
+  };
+
   // Submit profile edit form
   const handleUpdateProfile = async (e) => {
     e.preventDefault();
@@ -416,12 +511,16 @@ export default function NgoDashboard() {
             </div>
           </section>
 
-          {/* Stats Grid */}
+          {/* Stats Grid — animated */}
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard title="Active Requests" value={stats.totalActive.toString()} icon={<ClipboardList size={22} />} />
-            <StatCard title="Pending" value={stats.pending.toString()} icon={<Clock3 size={22} />} />
-            <StatCard title="Matched" value={stats.matched.toString()} icon={<Sparkles size={22} />} />
-            <StatCard title="Fulfilled" value={stats.fulfilled.toString()} icon={<CheckCircle2 size={22} />} />
+            {[
+              { title: "Active Requests", val: stats.totalActive, icon: <ClipboardList size={20}/>, color: "text-blue-500" },
+              { title: "Pending",         val: stats.pending,     icon: <Clock3 size={20}/>,        color: "text-amber-500" },
+              { title: "Matched",         val: stats.matched,     icon: <Sparkles size={20}/>,      color: "text-violet-500" },
+              { title: "Fulfilled",       val: stats.fulfilled,   icon: <CheckCircle2 size={20}/>,  color: "text-emerald-500" },
+            ].map(({ title, val, icon, color }) => (
+              <AnimatedNgoCard key={title} title={title} val={val} icon={icon} color={color} />
+            ))}
           </div>
 
           {/* Layout Columns */}
@@ -476,26 +575,86 @@ export default function NgoDashboard() {
               )}
             </div>
 
-            {/* Matched Donations Sidebar preview */}
-            <div className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5 border border-slate-100/80 flex flex-col justify-between">
+            {/* Matched Donations Live Feed */}
+            <div className="rounded-3xl bg-white p-6 shadow-xl shadow-black/5 border border-slate-100/80 flex flex-col">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
-                <h2 className="font-extrabold text-lg text-[#1b263b]">Matches Preview</h2>
-                <Sparkles size={16} className="text-[#e2b96f]" />
-              </div>
-              <div className="flex-1 flex flex-col justify-center items-center py-6 text-center">
-                <div className="h-12 w-12 rounded-full bg-slate-50 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 mb-3">
-                  <Sparkles size={20} />
+                <div className="flex items-center gap-2">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1b263b] text-white">
+                    <Activity size={15} />
+                  </div>
+                  <h2 className="font-extrabold text-base text-[#1b263b]">Live Matches</h2>
                 </div>
-                <p className="text-sm font-bold text-slate-700">No donations matched yet.</p>
-                <p className="text-xs text-slate-500 mt-1 max-w-[200px] leading-relaxed">
-                  Matched donations will appear once donors post items matching your active listings.
-                </p>
+                <button
+                  onClick={() => setActiveSection("matched_donations")}
+                  className="flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-[#1b263b] transition cursor-pointer"
+                >
+                  View all <ArrowRight size={13} />
+                </button>
               </div>
+
+              {matches.length === 0 ? (
+                <div className="flex-1 flex flex-col justify-center items-center py-8 text-center">
+                  <div className="h-12 w-12 rounded-full bg-slate-50 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 mb-3">
+                    <Sparkles size={20} />
+                  </div>
+                  <p className="text-sm font-bold text-slate-700">No donations matched yet.</p>
+                  <p className="text-xs text-slate-500 mt-1 max-w-[200px] leading-relaxed">
+                    Matched donations appear once donors post items matching your requests.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5 flex-1">
+                  {matches.slice(0, 4).map((m, idx) => {
+                    const sc = {
+                      Matched:           { bg: "bg-blue-50",    text: "text-blue-600",    dot: "bg-blue-500" },
+                      "Pickup Pending":  { bg: "bg-amber-50",   text: "text-amber-600",   dot: "bg-amber-400" },
+                      "Pickup Confirmed":{ bg: "bg-violet-50",  text: "text-violet-600",  dot: "bg-violet-500" },
+                      Completed:        { bg: "bg-emerald-50", text: "text-emerald-600", dot: "bg-emerald-500" },
+                      Cancelled:        { bg: "bg-red-50",     text: "text-red-500",     dot: "bg-red-400" },
+                    }[m.status] || { bg: "bg-blue-50", text: "text-blue-600", dot: "bg-blue-500" };
+                    const pct = { Matched: 25, "Pickup Pending": 50, "Pickup Confirmed": 75, Completed: 100, Cancelled: 0 }[m.status] ?? 25;
+                    return (
+                      <div
+                        key={m.id || idx}
+                        onClick={() => setTrackingMatch(m)}
+                        className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50/60 px-3.5 py-3 hover:bg-white hover:shadow-md hover:border-slate-200 transition duration-200 cursor-pointer"
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1b263b] text-white shadow-sm">
+                          <Package size={14} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-extrabold text-slate-800 truncate">{m.item_name}</span>
+                            <span className="text-[10px] text-slate-400 font-bold">×{m.matched_quantity}</span>
+                          </div>
+                          <div className="flex items-center gap-1 mt-0.5">
+                            <User size={10} className="text-slate-400" />
+                            <span className="text-[11px] text-slate-500 truncate">{m.donor_name}</span>
+                          </div>
+                          <div className="mt-1.5 h-1 w-full rounded-full bg-slate-200 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-500 ${
+                                m.status === 'Completed' ? 'bg-emerald-500' : m.status === 'Cancelled' ? 'bg-red-400' : 'bg-[#1b263b]'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                        <span className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${sc.bg} ${sc.text}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${sc.dot}`} />
+                          {m.status}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               <button
                 onClick={() => setActiveSection("matched_donations")}
-                className="w-full text-center text-xs font-semibold bg-[#1b263b] hover:bg-[#23304a] text-white py-2.5 rounded-xl transition duration-200"
+                className="mt-4 w-full text-center text-xs font-semibold bg-[#1b263b] hover:bg-[#23304a] text-white py-2.5 rounded-xl transition duration-200 cursor-pointer"
               >
-                View Matched Donations Page
+                View All Matched Donations
               </button>
             </div>
           </div>
@@ -738,13 +897,30 @@ export default function NgoDashboard() {
                         {new Date(r.created_at || Date.now()).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                       </td>
                       <td className="py-4 pr-2 text-right">
+                        {r.status === "Matched" && (
+                          <button
+                            onClick={() => handleReceiveRequest(r.id)}
+                            className="inline-flex items-center gap-1 text-white bg-emerald-600 hover:bg-emerald-700 shadow border border-emerald-500/60 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer mr-1.5 hover:-translate-y-0.5 duration-150"
+                          >
+                            <CheckCircle2 size={12} />
+                            Received
+                          </button>
+                        )}
                         {r.status !== "Cancelled" && r.status !== "Fulfilled" ? (
                           <button
                             onClick={() => handleCancelRequest(r.id)}
-                            className="inline-flex items-center gap-1 text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100/80 border border-red-100/60 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer"
+                            className="inline-flex items-center gap-1 text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100/80 border border-red-100/60 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer hover:-translate-y-0.5 duration-150"
                           >
                             <Trash2 size={12} />
                             Cancel
+                          </button>
+                        ) : r.status === "Cancelled" ? (
+                          <button
+                            onClick={() => handleReopenRequest(r.id)}
+                            className="inline-flex items-center gap-1 text-emerald-600 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-100/60 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer"
+                          >
+                            <Sparkles size={12} />
+                            Re-open
                           </button>
                         ) : (
                           <span className="text-slate-400 text-xs font-semibold">-</span>
@@ -772,9 +948,9 @@ export default function NgoDashboard() {
             </div>
           </div>
 
-          {matches.length === 0 ? (
+          {matches.filter(m => m.status !== 'Completed' && m.status !== 'Cancelled').length === 0 ? (
             <EmptyState
-              title="No donations matched yet."
+              title="No active matches found."
               text="When a donor registers an item matching your category and location, it will be paired and shown here."
             />
           ) : (
@@ -791,7 +967,7 @@ export default function NgoDashboard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {matches.map((m) => (
+                  {matches.filter(m => m.status !== 'Completed' && m.status !== 'Cancelled').map((m) => (
                     <tr key={m.id} className="hover:bg-slate-50/50 transition duration-150">
                       <td className="py-4 pl-2 font-bold text-[#1b263b]">{m.item_name}</td>
                       <td className="py-4 font-bold text-slate-700">{m.matched_quantity} {UNIT_LABELS[m.unit] || m.unit || "unit"}</td>
@@ -799,19 +975,34 @@ export default function NgoDashboard() {
                       <td className="py-4 text-slate-500 text-xs">{m.donor_phone || "N/A"}</td>
                       <td className="py-4 text-slate-600">
                         {m.pickup_time ? (
-                          <span className="flex items-center gap-1.5 text-xs font-semibold text-[#93650f]">
-                            <Calendar size={13} />
-                            {new Date(m.pickup_time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-                            {m.pickup_confirmed && <span className="ml-1 text-emerald-600 font-bold">(Confirmed)</span>}
+                          <span className="flex flex-col gap-1 text-xs font-semibold text-[#93650f]">
+                            <span className="flex items-center gap-1.5">
+                              <Calendar size={13} />
+                              {new Date(m.pickup_time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                              {m.pickup_confirmed && <span className="ml-1 text-emerald-600 font-bold">(Confirmed)</span>}
+                            </span>
+                            {m.pickup_location && (
+                              <span className="text-[10px] text-slate-500 font-medium">
+                                Location: {m.pickup_location}
+                              </span>
+                            )}
                           </span>
                         ) : (
                           "Not scheduled yet"
                         )}
                       </td>
-                      <td className="py-4">
+                      <td className="py-4 flex items-center gap-2">
                         <span className={getStatusStyle(m.status)}>
                           {m.status}
                         </span>
+                        {m.status === 'Pickup Confirmed' && (
+                          <button
+                            onClick={() => handleCompleteMatch(m.id)}
+                            className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[10px] font-bold shadow transition cursor-pointer"
+                          >
+                            Received
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -1037,6 +1228,148 @@ export default function NgoDashboard() {
           <span>{toast.message}</span>
         </div>
       )}
+      {/* NGO DONATION TRACKING MODAL */}
+      {trackingMatch && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 relative">
+            {/* Close */}
+            <button
+              onClick={() => setTrackingMatch(null)}
+              className="absolute top-4 right-4 p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+
+            {/* Header */}
+            <div className="flex items-center gap-3 mb-6">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#1b263b] text-white">
+                <Truck size={18} />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-800 leading-tight">Donation Tracking</h3>
+                <p className="text-xs text-slate-400 font-medium mt-0.5">{trackingMatch.item_name} · {trackingMatch.matched_quantity} {trackingMatch.unit || 'unit'}</p>
+              </div>
+            </div>
+
+            {/* Stepper */}
+            {(() => {
+              const isMatched   = true;
+              const isScheduled = trackingMatch.status === 'Pickup Confirmed' || trackingMatch.status === 'Completed';
+              const isCompleted = trackingMatch.status === 'Completed';
+
+              const steps = [
+                {
+                  label: "Request Posted",
+                  desc: "Your NGO posted a donation request",
+                  done: true,
+                },
+                {
+                  label: "Donor Matched",
+                  desc: trackingMatch.donor_name
+                    ? `Matched with donor: ${trackingMatch.donor_name}`
+                    : "A donor has been matched to your request",
+                  done: isMatched,
+                  badge: trackingMatch.donor_name ? (
+                    <span className="rounded bg-blue-50 text-blue-600 border border-blue-100 px-2 py-0.5 text-[10px] font-bold">
+                      {trackingMatch.donor_name}
+                    </span>
+                  ) : null,
+                },
+                {
+                  label: "Pickup Scheduled",
+                  desc: isScheduled
+                    ? `Pickup confirmed${trackingMatch.pickup_location ? ` at ${trackingMatch.pickup_location}` : ""}`
+                    : "Waiting for donor to schedule pickup",
+                  done: isScheduled,
+                  badge: isScheduled && trackingMatch.pickup_time ? (
+                    <span className="rounded bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 text-[10px] font-bold">
+                      {new Date(trackingMatch.pickup_time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                    </span>
+                  ) : null,
+                },
+                {
+                  label: "Donation Received",
+                  desc: isCompleted
+                    ? "Donation has been received successfully ✅"
+                    : "Mark as received once the delivery arrives",
+                  done: isCompleted,
+                },
+              ];
+
+              return (
+                <ol className="space-y-0">
+                  {steps.map((step, i) => (
+                    <li key={i} className="flex gap-4">
+                      {/* Left column: icon + connector */}
+                      <div className="flex flex-col items-center">
+                        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 transition-all ${
+                          step.done
+                            ? "bg-emerald-600 border-emerald-600"
+                            : "bg-white border-slate-200"
+                        }`}>
+                          {step.done ? (
+                            <CheckCircle2 size={15} className="text-white" strokeWidth={3} />
+                          ) : (
+                            <span className="h-2 w-2 rounded-full bg-slate-300" />
+                          )}
+                        </div>
+                        {i < steps.length - 1 && (
+                          <div className={`w-0.5 flex-1 my-1 ${step.done ? "bg-emerald-400" : "bg-slate-200"}`} style={{ minHeight: 28 }} />
+                        )}
+                      </div>
+
+                      {/* Right column: content */}
+                      <div className={`pb-5 flex-1 ${i === steps.length - 1 ? "pb-0" : ""}`}>
+                        <p className={`text-sm font-extrabold ${step.done ? "text-slate-900" : "text-slate-400"}`}>
+                          {step.label}
+                        </p>
+                        <p className="text-xs text-slate-500 mt-0.5">{step.desc}</p>
+                        {step.badge && <div className="mt-1.5">{step.badge}</div>}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              );
+            })()}
+
+            {/* Donor info footer */}
+            {trackingMatch.donor_name && (
+              <div className="mt-5 rounded-2xl bg-slate-50 border border-slate-100 p-4 grid grid-cols-2 gap-3">
+                <div>
+                  <span className="block text-[9px] uppercase font-bold text-slate-400 tracking-wider">Donor</span>
+                  <span className="text-xs font-black text-slate-800 mt-0.5 block">{trackingMatch.donor_name}</span>
+                </div>
+                {trackingMatch.ngo_urgency && (
+                  <div>
+                    <span className="block text-[9px] uppercase font-bold text-slate-400 tracking-wider">Urgency</span>
+                    <span className={`inline-block mt-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                      trackingMatch.ngo_urgency === "High"
+                        ? "bg-red-50 text-red-600 border border-red-100"
+                        : trackingMatch.ngo_urgency === "Medium"
+                        ? "bg-amber-50 text-amber-600 border border-amber-100"
+                        : "bg-slate-100 text-slate-600 border border-slate-200"
+                    }`}>{trackingMatch.ngo_urgency}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Mark as received button */}
+            {trackingMatch.status === 'Pickup Confirmed' && (
+              <button
+                onClick={async () => {
+                  await handleCompleteMatch(trackingMatch.id);
+                  setTrackingMatch(null);
+                }}
+                className="mt-4 w-full rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white py-3 text-sm font-extrabold transition duration-200 cursor-pointer shadow-lg"
+              >
+                ✅ Received
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
     </NgoLayout>
   );
 }

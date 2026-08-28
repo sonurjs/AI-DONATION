@@ -53,7 +53,7 @@ class MatchingEngineTests(APITestCase):
         self.assertEqual(donation.quantity_remaining, 0)
         self.assertEqual(ngo_req.quantity_remaining, 2)
         self.assertEqual(ngo_req.quantity_fulfilled, 3)
-        self.assertEqual(ngo_req.status, "Matched")
+        self.assertEqual(ngo_req.status, "Pending")
         
         self.assertEqual(DonationMatch.objects.count(), 1)
         match = DonationMatch.objects.first()
@@ -93,7 +93,7 @@ class MatchingEngineTests(APITestCase):
         self.assertEqual(donation.quantity_remaining, 40)
         self.assertEqual(ngo_req.quantity_remaining, 0)
         self.assertEqual(ngo_req.quantity_fulfilled, 10)
-        self.assertEqual(ngo_req.status, "Fulfilled")
+        self.assertEqual(ngo_req.status, "Matched")
         
         match = DonationMatch.objects.first()
         self.assertEqual(match.matched_quantity, 10)
@@ -178,7 +178,7 @@ class MatchingEngineTests(APITestCase):
         self.assertEqual(donation.quantity_remaining, 2)
         self.assertEqual(ngo_req_a.quantity_remaining, 0)
         self.assertEqual(ngo_req_a.quantity_fulfilled, 5)
-        self.assertEqual(ngo_req_a.status, "Fulfilled")
+        self.assertEqual(ngo_req_a.status, "Matched")
 
     def test_scenario_book_matching(self):
         """
@@ -217,7 +217,7 @@ class MatchingEngineTests(APITestCase):
         self.assertEqual(donation.quantity_remaining, 3)
         self.assertEqual(ngo_req_a.quantity_remaining, 0)
         self.assertEqual(ngo_req_a.quantity_fulfilled, 2)
-        self.assertEqual(ngo_req_a.status, "Fulfilled")
+        self.assertEqual(ngo_req_a.status, "Matched")
 
         # Verify that match count is 1 and matched quantity is 2
         self.assertEqual(DonationMatch.objects.filter(donation=donation).count(), 1)
@@ -243,7 +243,7 @@ class MatchingEngineTests(APITestCase):
         self.assertEqual(donation.quantity_remaining, 0)
         self.assertEqual(ngo_req_b.quantity_remaining, 2)
         self.assertEqual(ngo_req_b.quantity_fulfilled, 3)
-        self.assertEqual(ngo_req_b.status, "Matched")
+        self.assertEqual(ngo_req_b.status, "Pending")
 
         # Verify there are now 2 matches under this donation
         self.assertEqual(DonationMatch.objects.filter(donation=donation).count(), 2)
@@ -470,6 +470,48 @@ class MatchingEngineTests(APITestCase):
         ngo_req_5.refresh_from_db()
         self.assertEqual(donation_5.quantity_remaining, 0)
         self.assertEqual(ngo_req_5.quantity_remaining, 5)
+
+    def test_cancel_match_success(self):
+        # Create requests, donations and a match
+        ngo_req = NGORequest.objects.create(
+            ngo=self.ngo_a,
+            item=self.blanket_item,
+            quantity_required=10,
+            urgency="Medium",
+            location="Bangalore",
+            status="Matched",
+            quantity_remaining=5,
+            quantity_fulfilled=5
+        )
+        donation = Donation.objects.create(
+            user=self.donor_user,
+            item=self.blanket_item,
+            quantity=10,
+            quantity_remaining=5
+        )
+        match = DonationMatch.objects.create(
+            donation=donation,
+            ngo_request=ngo_req,
+            matched_quantity=5,
+            status="Matched"
+        )
+
+        self.client.force_authenticate(user=self.donor_user)
+        response = self.client.delete(f"/api/matching/matches/{match.id}/delete/")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["success"])
+
+        # Check that match is deleted
+        self.assertFalse(DonationMatch.objects.filter(id=match.id).exists())
+
+        # Check restored quantities
+        donation.refresh_from_db()
+        ngo_req.refresh_from_db()
+        self.assertEqual(donation.quantity_remaining, 10)
+        self.assertEqual(ngo_req.quantity_remaining, 10)
+        self.assertEqual(ngo_req.quantity_fulfilled, 0)
+        self.assertEqual(ngo_req.status, "Pending")
+
 
 
 

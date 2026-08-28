@@ -21,6 +21,7 @@ class DonationMatchSerializer(serializers.ModelSerializer):
             'status',
             'pickup_time',
             'pickup_confirmed',
+            'pickup_location',
             'item_name',
             'ngo_name',
             'ngo_location',

@@ -76,6 +76,29 @@ class NGORequestTests(APITestCase):
         self.assertEqual(len(response.data), 1)
         self.assertEqual(response.data[0]["item_name"], "Blankets")
 
+    def test_update_profile_success(self):
+        payload = {
+            "ngo_name": "Updated NGO Name",
+            "registration_number": "REG-99999",
+            "email": "updated_email@test.com",
+            "phone_number": "1234567890",
+            "website_link": "https://updatedngo.org",
+            "address": "Updated Address",
+            "city": "Mysuru",
+            "state": "Karnataka",
+            "pincode": "570001",
+            "language": "Kannada"
+        }
+        response = self.client.put("/api/ngos/update-profile/", payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["message"], "NGO Profile Updated Successfully")
+        
+        self.ngo.refresh_from_db()
+        self.user.refresh_from_db()
+        self.assertEqual(self.ngo.ngo_name, "Updated NGO Name")
+        self.assertEqual(self.ngo.registration_number, "REG-99999")
+        self.assertEqual(self.user.email, "updated_email@test.com")
+
 
 class ApprovedNGOTests(APITestCase):
     def setUp(self):

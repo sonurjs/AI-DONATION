@@ -230,7 +230,7 @@ def request_detail(request, pk):
         return Response(serializer.data)
 
     elif request.method == 'PUT':
-        # Used for cancelling request or updates
+        # Used for cancelling request, reopening, or updates
         new_status = request.data.get("status")
         if new_status and new_status == "Cancelled":
             with transaction.atomic():
@@ -248,6 +248,37 @@ def request_detail(request, pk):
                     donation.save()
             return Response({"message": "Request cancelled successfully and quantities restored."})
 
+        elif new_status and new_status == "Fulfilled":
+            # NGO clicks "Received" to mark request as fulfilled manually
+            with transaction.atomic():
+                ngo_request.status = "Fulfilled"
+                ngo_request.save()
+                
+                # Mark all active/scheduled matches for this request as Completed
+                active_matches = ngo_request.matches.filter(status__in=["Matched", "Pickup Pending", "Pickup Confirmed"])
+                for match in active_matches:
+                    match.status = "Completed"
+                    match.save()
+            return Response({"message": "Request marked as Received/Fulfilled successfully."})
+
+        elif new_status and new_status == "Pending":
+            # Reopen request logic
+            ngo_request.status = "Pending"
+            remaining = ngo_request.quantity_required - ngo_request.quantity_fulfilled
+            if remaining < 0:
+                remaining = 0
+            ngo_request.quantity_remaining = remaining
+            
+            if remaining == 0:
+                ngo_request.status = "Matched"
+            elif ngo_request.quantity_fulfilled > 0:
+                ngo_request.status = "Matched"
+            else:
+                ngo_request.status = "Pending"
+                
+            ngo_request.save()
+            return Response({"message": "Request re-opened successfully."})
+
         serializer = NGORequestSerializer(ngo_request, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()
@@ -262,6 +293,11 @@ def request_detail(request, pk):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def list_approved_ngos(request):
-    ngos = NGO.objects.filter(status="Approved", user__isnull=False).distinct()
+    ngos = NGO.objects.filter(
+        status="Approved", 
+        user__isnull=False,
+        donation_requests__quantity_remaining__gt=0,
+        donation_requests__status__in=["Pending", "Matched"]
+    ).distinct()
     serializer = ApprovedNGOSerializer(ngos, many=True)
     return Response(serializer.data)

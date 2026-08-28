@@ -1,3 +1,5 @@
+import os
+import re
 from .detection import (
     detect_image_with_rtdetr,
     detect_image_with_yolo,
@@ -264,37 +266,59 @@ def merge_rtdetr_yolo(rtdetr_dets, yolo_dets, iou_threshold=0.50):
     return merged
 
 
-def process_detection(image_path):
+def process_detection(image_path, original_filename=None):
     print("\n===================================")
-    print("STEP 1: Running RT-DETR")
+    print("STEP 1: Running Gemini Vision Detection")
     print("===================================")
-    rtdetr_detections = []
+    from .genai import detect_image_with_genai, normalize_objects_with_llm, fallback_local_normalization
+
     try:
-        rtdetr_detections = detect_image_with_rtdetr(image_path, conf=0.50)
-        print("RT-DETR raw detections:", rtdetr_detections)
+        gemini_detections = detect_image_with_genai(image_path)
+        print("Gemini raw detections:", gemini_detections)
     except Exception as e:
-        print("RT-DETR failed:", str(e))
+        print("Gemini detection failed:", str(e))
+        gemini_detections = []
 
-    print("\n===================================")
-    print("STEP 2: Running YOLO")
-    print("===================================")
-    yolo_detections = []
-    try:
-        yolo_detections = detect_image_with_yolo(image_path, conf=0.50)
-        print("YOLO raw detections:", yolo_detections)
-    except Exception as e:
-        print("YOLO failed:", str(e))
+    if not gemini_detections:
+        print("No objects detected by Gemini, running local filename matching fallback...")
+        # Use the original uploaded filename (e.g. "rice.png") not the random temp path
+        filename_to_use = original_filename if original_filename else os.path.basename(image_path)
+        base_name = os.path.basename(filename_to_use).lower()
+        name_part = os.path.splitext(base_name)[0]
+        clean_name = re.sub(r'[^a-zA-Z\s-]', '', name_part).strip().lower()
+        print(f"Filename fallback using name: '{clean_name}'")
+        from donation.models import Item
+        items = Item.objects.filter(is_active=True)
+        matched_item = None
+        
+        for item in items:
+            item_name = item.name.lower()
+            if clean_name == item_name or clean_name == item_name + "s" or clean_name + "s" == item_name:
+                matched_item = item
+                break
+                
+        if not matched_item:
+            for item in items:
+                item_name = item.name.lower()
+                if item_name in clean_name or clean_name in item_name:
+                    matched_item = item
+                    break
+                    
+        if matched_item:
+            print(f"Local filename fallback matched item: {matched_item.name}")
+            return {
+                "success": True,
+                "model_used": "local_fallback",
+                "objects": [{
+                    "object_name": matched_item.name,
+                    "confidence": 1.0,
+                    "quantity": 1,
+                    "item_id": matched_item.id,
+                    "category": matched_item.category
+                }]
+            }
 
-    print("\n===================================")
-    print("STEP 3: Merging & Normalizing Detections")
-    print("===================================")
-    
-    # 1. Merge overlapping bounding boxes of the same class (IoU >= 0.50)
-    merged_detections = merge_rtdetr_yolo(rtdetr_detections, yolo_detections, iou_threshold=0.50)
-    print("Merged detections:", merged_detections)
-
-    if not merged_detections:
-        print("No objects detected above 0.50 threshold by RT-DETR or YOLO.")
+        print("No objects detected by Gemini.")
         return {
             "success": False,
             "model_used": "none",
@@ -302,39 +326,51 @@ def process_detection(image_path):
             "message": "Unable to confidently identify any donation items. Please add items manually."
         }
 
-    # 2. Group detections to get quantity and max confidence per class
-    grouped = {}
-    for d in merged_detections:
-        name = d["object_name"]
-        conf = d["confidence"]
-        if name not in grouped:
-            grouped[name] = {
-                "object_name": name,
-                "quantity": 0,
-                "max_confidence": 0.0
-            }
-        grouped[name]["quantity"] += 1
-        if conf > grouped[name]["max_confidence"]:
-            grouped[name]["max_confidence"] = conf
-
-    grouped_list = list(grouped.values())
-
-    # 3. Normalize object names using the LLM Catalog Mapping Layer
-    detected_names = [g["object_name"] for g in grouped_list]
+    # Normalize object names using the LLM Catalog Mapping Layer
+    detected_names = [g["object_name"] for g in gemini_detections]
     
-    from .genai import normalize_objects_with_llm, fallback_local_normalization
+    # --- Pre-pass: local exact-match before calling LLM ---
+    # This avoids LLM confusion between similar items (e.g. book vs notebook)
+    from donation.models import Item
+    catalog = list(Item.objects.filter(is_active=True))
     
-    normalized_map = {}
+    def exact_match_catalog(raw):
+        r = raw.strip().lower()
+        # 1. Exact match
+        for item in catalog:
+            if r == item.name.lower():
+                return {"item_name": item.name, "item_id": item.id, "category": item.category}
+        # 2. Plural/singular (books→book, shoes→shoes)
+        for item in catalog:
+            n = item.name.lower()
+            if r == n + "s" or r + "s" == n:
+                return {"item_name": item.name, "item_id": item.id, "category": item.category}
+        return None
+
+    pre_matched = {}
+    unmatched_names = []
+    for name in detected_names:
+        match = exact_match_catalog(name)
+        if match:
+            pre_matched[name.lower()] = match
+            print(f"Pre-pass exact match: '{name}' -> '{match['item_name']}'")
+        else:
+            unmatched_names.append(name)
+    # ---------------------------------------------------------
+
+    normalized_map = {**pre_matched}
     try:
-        normalized_map = normalize_objects_with_llm(detected_names)
+        if unmatched_names:
+            llm_map = normalize_objects_with_llm(unmatched_names)
+            normalized_map.update(llm_map)
     except Exception as e:
         print("LLM Normalization call failed, falling back to local:", str(e))
         
     final_objects = []
-    for g in grouped_list:
+    for g in gemini_detections:
         raw_name = g["object_name"]
         qty = g["quantity"]
-        conf = g["max_confidence"]
+        conf = g["confidence"]
         
         # Resolve catalog details
         norm_info = normalized_map.get(raw_name.lower())
@@ -364,6 +400,6 @@ def process_detection(image_path):
     
     return {
         "success": True,
-        "model_used": "RT-DETR+YOLO",
+        "model_used": "Gemini",
         "objects": final_objects
     }
