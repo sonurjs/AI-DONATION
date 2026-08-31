@@ -1383,21 +1383,21 @@ const handleUploadFile = async (event) => {
                 </div>
 
                 {/* Bottom Options Row */}
-                <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap gap-4 items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col sm:flex-row gap-4 items-center justify-between">
+                  <div className="flex items-center gap-3 w-full sm:w-auto">
                     <button
                       onClick={handleAddManualItem}
-                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-[#1b263b] hover:bg-slate-50 transition cursor-pointer"
+                      className="flex-1 sm:flex-none h-11 px-5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#1b263b] hover:bg-slate-50 transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 shadow-xs"
                     >
                       + Add Item Manually
                     </button>
 
                     <button
                       onClick={handleStartVoiceRecognition}
-                      className={`rounded-xl border px-4 py-2.5 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                      className={`flex-1 sm:flex-none h-11 px-5 rounded-xl border transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 shadow-xs ${
                         isListening
                           ? "bg-rose-600 border-rose-500 text-white animate-pulse"
-                          : "bg-[#1b263b] border-[#1b263b] text-white hover:bg-[#23304a] shadow-xs"
+                          : "bg-[#1b263b] border-[#1b263b] text-white hover:bg-[#23304a]"
                       }`}
                       title="Speak clearly, e.g. 'I want to donate 10 text books'"
                     >
@@ -1406,38 +1406,40 @@ const handleUploadFile = async (event) => {
                     </button>
                   </div>
 
-                  {targetNgoNeed ? (
-                    <div className="flex items-center gap-2 bg-[#f8fafc] border border-slate-200 px-3 py-2 rounded-xl">
-                      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Mode:</span>
-                      <span className="text-xs font-black text-purple-600">Direct Donation to {targetNgoNeed.ngoName}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTargetNgoNeed(null);
-                          setDetectedItemsList([]);
-                          setUploadPreview("");
-                          setUploadFileName("");
-                          setUploadStatus("No file uploaded yet");
-                        }}
-                        className="text-[10px] font-extrabold uppercase bg-red-50 text-red-500 border border-red-200 px-2 py-0.5 rounded-lg hover:bg-red-100 transition cursor-pointer ml-1"
-                        title="Cancel direct donation mode"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <label className="flex items-center gap-2">
-                      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Mode:</span>
-                      <select
-                        value={matchingMode}
-                        onChange={(e) => setMatchingMode(e.target.value)}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#1b263b] outline-none focus:border-[#e2b96f] transition cursor-pointer"
-                      >
-                        <option value="donor">Matching (Manual)</option>
-                        <option value="auto">Matching (Automatic)</option>
-                      </select>
-                    </label>
-                  )}
+                  <div className="w-full sm:w-auto flex items-center justify-end gap-2">
+                    {targetNgoNeed ? (
+                      <div className="flex items-center gap-2 bg-[#f8fafc] border border-slate-200 px-3 py-2 rounded-xl">
+                        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Mode:</span>
+                        <span className="text-xs font-black text-purple-600">Direct Donation to {targetNgoNeed.ngoName}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTargetNgoNeed(null);
+                            setDetectedItemsList([]);
+                            setUploadPreview("");
+                            setUploadFileName("");
+                            setUploadStatus("No file uploaded yet");
+                          }}
+                          className="text-[10px] font-extrabold uppercase bg-red-50 text-red-500 border border-red-200 px-2 py-0.5 rounded-lg hover:bg-red-100 transition cursor-pointer ml-1"
+                          title="Cancel direct donation mode"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-3 h-11 shadow-xs">
+                        <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Mode:</span>
+                        <select
+                          value={matchingMode}
+                          onChange={(e) => setMatchingMode(e.target.value)}
+                          className="bg-transparent text-xs font-bold text-[#1b263b] outline-none cursor-pointer pr-2 border-none"
+                        >
+                          <option value="donor">Matching (Manual)</option>
+                          <option value="auto">Matching (Automatic)</option>
+                        </select>
+                      </label>
+                    )}
+                  </div>
                 </div>
 
                 {/* Submit Action */}
