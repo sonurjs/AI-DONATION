@@ -180,6 +180,85 @@ function Dashboard() {
     setTimeout(() => setToast(prev => ({ ...prev, show: false })), 4000);
   };
 
+  const [isListening, setIsListening] = useState(false);
+
+  const handleStartVoiceRecognition = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      triggerToast("Web Speech API is not supported in this browser. Please try Chrome or Edge.", "error");
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+      setIsListening(true);
+      triggerToast("Listening... Speak clearly (e.g. 'I have 10 text books' or '5 blankets')");
+    };
+
+    recognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript.toLowerCase();
+      console.log("Voice Transcript:", transcript);
+
+      const numberRegex = /(\d+)/;
+      const numMatch = transcript.match(numberRegex);
+      const parsedQty = numMatch ? parseInt(numMatch[1], 10) : 1;
+
+      let itemQuery = transcript
+        .replace(/i have/g, "")
+        .replace(/i want to/g, "")
+        .replace(/donate/g, "")
+        .replace(/and/g, "")
+        .replace(new RegExp(parsedQty, 'g'), "")
+        .replace(/\b(a|an|the|some|of)\b/g, "")
+        .trim();
+
+      let singularQuery = itemQuery;
+      if (itemQuery.endsWith("s") && itemQuery.length > 3) {
+        singularQuery = itemQuery.slice(0, -1);
+      }
+
+      console.log("Parsed query keyword:", itemQuery, "singular:", singularQuery);
+
+      let matchedItem = null;
+      if (itemsList && itemsList.length > 0) {
+        matchedItem = itemsList.find(catItem => 
+          catItem.name.toLowerCase().includes(itemQuery) || 
+          itemQuery.includes(catItem.name.toLowerCase()) ||
+          catItem.name.toLowerCase().includes(singularQuery) || 
+          singularQuery.includes(catItem.name.toLowerCase())
+        );
+      }
+
+      const newItem = {
+        id: `voice-${Date.now()}`,
+        itemId: matchedItem ? String(matchedItem.id) : "",
+        itemName: matchedItem ? matchedItem.name : (itemQuery || "Spoken Item"),
+        category: matchedItem ? matchedItem.category : "Clothing",
+        quantity: String(parsedQty),
+        confidence: 0.95,
+        notes: `Added via Voice: "${transcript}"`
+      };
+
+      setDetectedItemsList(current => [...current, newItem]);
+      triggerToast(`Detected: ${parsedQty}x "${newItem.itemName}"!`);
+    };
+
+    recognition.onerror = (event) => {
+      console.error("Speech Recognition Error:", event.error);
+      triggerToast(`Voice detection error: ${event.error}`, "error");
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognition.start();
+  };
+
   const handleAddManualItem = () => {
     setDetectedItemsList((current) => [
       ...current,
@@ -1305,12 +1384,27 @@ const handleUploadFile = async (event) => {
 
                 {/* Bottom Options Row */}
                 <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap gap-4 items-center justify-between">
-                  <button
-                    onClick={handleAddManualItem}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-[#1b263b] hover:bg-slate-50 transition cursor-pointer"
-                  >
-                    + Add Item Manually
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleAddManualItem}
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-[#1b263b] hover:bg-slate-50 transition cursor-pointer"
+                    >
+                      + Add Item Manually
+                    </button>
+
+                    <button
+                      onClick={handleStartVoiceRecognition}
+                      className={`rounded-xl border px-4 py-2.5 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                        isListening
+                          ? "bg-rose-600 border-rose-500 text-white animate-pulse"
+                          : "bg-[#1b263b] border-[#1b263b] text-white hover:bg-[#23304a] shadow-xs"
+                      }`}
+                      title="Speak clearly, e.g. 'I want to donate 10 text books'"
+                    >
+                      <span>🎙️</span>
+                      <span>{isListening ? "Listening..." : "Voice Input (Mic)"}</span>
+                    </button>
+                  </div>
 
                   {targetNgoNeed ? (
                     <div className="flex items-center gap-2 bg-[#f8fafc] border border-slate-200 px-3 py-2 rounded-xl">
