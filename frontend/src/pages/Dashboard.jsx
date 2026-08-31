@@ -1383,18 +1383,20 @@ const handleUploadFile = async (event) => {
                 </div>
 
                 {/* Bottom Options Row */}
-                <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col sm:flex-row gap-4 items-center justify-between">
-                  <div className="flex items-center gap-3 w-full sm:w-auto">
+                <div className="mt-6 pt-4 border-t border-slate-100 space-y-3.5">
+                  {/* Buttons Row */}
+                  <div className="grid grid-cols-2 gap-3 w-full">
                     <button
                       onClick={handleAddManualItem}
-                      className="flex-1 sm:flex-none h-11 px-5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#1b263b] hover:bg-slate-50 transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 shadow-xs"
+                      className="h-11 px-4 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#1b263b] hover:bg-slate-50 transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
                     >
-                      + Add Item Manually
+                      <span>➕</span>
+                      <span>Add Manually</span>
                     </button>
 
                     <button
                       onClick={handleStartVoiceRecognition}
-                      className={`flex-1 sm:flex-none h-11 px-5 rounded-xl border transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 shadow-xs ${
+                      className={`h-11 px-4 rounded-xl border transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 shadow-xs ${
                         isListening
                           ? "bg-rose-600 border-rose-500 text-white animate-pulse"
                           : "bg-[#1b263b] border-[#1b263b] text-white hover:bg-[#23304a]"
@@ -1406,11 +1408,14 @@ const handleUploadFile = async (event) => {
                     </button>
                   </div>
 
-                  <div className="w-full sm:w-auto flex items-center justify-end gap-2">
+                  {/* Mode Row */}
+                  <div className="w-full">
                     {targetNgoNeed ? (
-                      <div className="flex items-center gap-2 bg-[#f8fafc] border border-slate-200 px-3 py-2 rounded-xl">
-                        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Mode:</span>
-                        <span className="text-xs font-black text-purple-600">Direct Donation to {targetNgoNeed.ngoName}</span>
+                      <div className="flex items-center justify-between bg-[#f8fafc] border border-slate-200 px-3 py-2.5 rounded-xl">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Mode:</span>
+                          <span className="text-xs font-black text-purple-600">Direct Donation to {targetNgoNeed.ngoName}</span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => {
@@ -1420,19 +1425,18 @@ const handleUploadFile = async (event) => {
                             setUploadFileName("");
                             setUploadStatus("No file uploaded yet");
                           }}
-                          className="text-[10px] font-extrabold uppercase bg-red-50 text-red-500 border border-red-200 px-2 py-0.5 rounded-lg hover:bg-red-100 transition cursor-pointer ml-1"
-                          title="Cancel direct donation mode"
+                          className="text-[10px] font-extrabold uppercase bg-red-50 text-red-500 border border-red-200 px-2 py-1 rounded-lg hover:bg-red-100 transition cursor-pointer"
                         >
                           Cancel
                         </button>
                       </div>
                     ) : (
-                      <label className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-3 h-11 shadow-xs">
-                        <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Mode:</span>
+                      <label className="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-4 h-11 shadow-xs w-full cursor-pointer">
+                        <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Donation Mode:</span>
                         <select
                           value={matchingMode}
                           onChange={(e) => setMatchingMode(e.target.value)}
-                          className="bg-transparent text-xs font-bold text-[#1b263b] outline-none cursor-pointer pr-2 border-none"
+                          className="bg-transparent text-xs font-bold text-[#1b263b] outline-none cursor-pointer border-none text-right focus:ring-0"
                         >
                           <option value="donor">Matching (Manual)</option>
                           <option value="auto">Matching (Automatic)</option>
