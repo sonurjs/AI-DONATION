@@ -85,22 +85,20 @@ function Welcome() {
         </div>
       </div>
 
-      {/* RIGHT SIDE: Slogans & Illustration Background */}
-      <div className="hidden md:flex w-1/2 bg-[#1b263b] relative items-center justify-center p-12 overflow-hidden select-none">
-        {/* Full-width and height illustration background */}
-        <div 
-          className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-95 scale-102 hover:scale-105 transition-transform duration-10000 ease-out"
-          style={{ backgroundImage: "url('/login_illustration.jpg')" }}
-        />
-        {/* Soft elegant gradient overlay */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#1b263b]/95 via-[#1b263b]/40 to-transparent" />
+      {/* RIGHT SIDE: Slogans & Gradient Backdrop */}
+      <div className="hidden md:flex w-1/2 bg-gradient-to-br from-[#1b263b] via-[#22324b] to-[#2e3d52] relative items-center justify-center p-16 overflow-hidden select-none border-l border-white/5">
+        {/* Subtle decorative abstract blur highlights */}
+        <div className="absolute -top-20 -left-20 h-96 w-96 rounded-full bg-[#e2b96f]/10 blur-3xl" />
+        <div className="absolute -bottom-20 -right-20 h-[500px] w-[500px] rounded-full bg-blue-500/10 blur-3xl" />
         
         {/* Overlay quote text */}
-        <div className="relative z-10 text-center max-w-lg space-y-4 px-6 pt-96">
-          <h2 className="text-2xl md:text-3xl font-black text-white leading-tight drop-shadow-md">
+        <div className="relative z-10 text-center max-w-md space-y-6">
+          <div className="inline-block text-4xl mb-2">✨</div>
+          <h2 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight leading-tight">
             Bridging Surplus and Needs
           </h2>
-          <p className="text-sm font-medium text-slate-200/90 leading-relaxed max-w-md mx-auto drop-shadow-xs">
+          <div className="h-1 w-20 bg-[#e2b96f] mx-auto rounded-full" />
+          <p className="text-sm font-semibold text-slate-350 leading-relaxed max-w-sm mx-auto">
             Connecting generous donors and verified NGOs using intelligent resource matching, so that not a single piece of clothing or book goes to waste.
           </p>
         </div>
