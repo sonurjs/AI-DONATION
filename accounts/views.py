@@ -564,7 +564,7 @@ def admin_donations(request):
     for d in donations:
         donor_name = d.user.get_full_name() or d.user.username if d.user else "Anonymous"
         image_url = ""
-        if d.image:
+        if d.image and d.image.name:
             image_url = request.build_absolute_uri(d.image.url)
             
         data.append({
