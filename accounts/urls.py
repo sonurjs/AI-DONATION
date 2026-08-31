@@ -18,4 +18,5 @@ urlpatterns = [
     path('admin/ngos/<int:user_id>/toggle-active/', views.admin_toggle_ngo_active, name='admin_toggle_ngo_active'),
     path('admin/deliveries/', views.admin_deliveries, name='admin_deliveries'),
     path('admin/deliveries/<int:match_id>/update-status/', views.admin_update_delivery_status, name='admin_update_delivery_status'),
+    path('admin/donations/', views.admin_donations, name='admin_donations'),
 ]

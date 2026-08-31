@@ -17,6 +17,8 @@ import {
   Activity,
   ArrowRight,
   TrendingUp,
+  Package,
+  Heart,
 } from "lucide-react";
 import api from "../services/api";
 
@@ -43,11 +45,13 @@ export default function AdminDashboard() {
   const [donors, setDonors] = useState([]);
   const [ngos, setNgos] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
+  const [donations, setDonations] = useState([]);
 
   // Filter/Search states
   const [searchQuery, setSearchQuery] = useState("");
   const [ngoStatusFilter, setNgoStatusFilter] = useState("All");
   const [deliveryStatusFilter, setDeliveryStatusFilter] = useState("All");
+  const [donationCategoryFilter, setDonationCategoryFilter] = useState("All");
 
   // UI States
   const [loading, setLoading] = useState(true);
@@ -104,9 +108,20 @@ export default function AdminDashboard() {
     }
   };
 
+  const fetchDonations = async () => {
+    try {
+      const res = await api.get("accounts/admin/donations/", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setDonations(res.data);
+    } catch (err) {
+      console.error("Failed to load donations:", err);
+    }
+  };
+
   const loadAllData = async () => {
     setLoading(true);
-    await Promise.all([fetchStats(), fetchDonors(), fetchNgos(), fetchDeliveries()]);
+    await Promise.all([fetchStats(), fetchDonors(), fetchNgos(), fetchDeliveries(), fetchDonations()]);
     setLoading(false);
   };
 
@@ -222,6 +237,18 @@ export default function AdminDashboard() {
     return matchesSearch && matchesFilter;
   });
 
+  const filteredDonations = donations.filter((d) => {
+    const matchesSearch =
+      d.donor_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      d.item_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      d.donor_email.toLowerCase().includes(searchQuery.toLowerCase());
+
+    const matchesCategory =
+      donationCategoryFilter === "All" || d.category === donationCategoryFilter;
+
+    return matchesSearch && matchesCategory;
+  });
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-outfit text-slate-800">
       {/* Toast Notification */}
@@ -316,6 +343,18 @@ export default function AdminDashboard() {
           >
             <Truck className="w-4 h-4" />
             <span>Donation Deliveries</span>
+          </button>
+
+          <button
+            onClick={() => { setActiveTab("donations"); setSearchQuery(""); }}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-extrabold transition cursor-pointer ${
+              activeTab === "donations"
+                ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/10"
+                : "hover:bg-slate-800 hover:text-slate-200"
+            }`}
+          >
+            <Package className="w-4 h-4" />
+            <span>Donated Items List</span>
           </button>
         </aside>
 
@@ -425,6 +464,19 @@ export default function AdminDashboard() {
                             <h4 className="font-bold text-xs">Verify NGO Accounts</h4>
                             <p className="text-[10px] text-slate-500 mt-0.5">
                               Pending registrations require certificate approvals
+                            </p>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-amber-500" />
+                        </button>
+
+                        <button
+                          onClick={() => setActiveTab("donations")}
+                          className="w-full flex items-center justify-between p-3.5 rounded-xl border border-slate-100 bg-slate-50/50 hover:bg-slate-50 transition cursor-pointer text-left"
+                        >
+                          <div>
+                            <h4 className="font-bold text-xs">Manage Donated Items</h4>
+                            <p className="text-[10px] text-slate-500 mt-0.5">
+                              Review donor submissions and available inventory
                             </p>
                           </div>
                           <ArrowRight className="w-4 h-4 text-amber-500" />
@@ -864,6 +916,134 @@ export default function AdminDashboard() {
                             <tr>
                               <td colSpan={7} className="py-12 text-center text-slate-400 font-bold">
                                 No matching deliveries found.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 5: DONATED ITEMS LIST */}
+              {activeTab === "donations" && (
+                <div className="space-y-6 animate-fadeIn">
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    <div>
+                      <h2 className="text-2xl font-black tracking-tight">Donated Items Catalog</h2>
+                      <p className="text-slate-500 text-xs font-bold">
+                        Review all donation submissions, current available quantities, and item statuses
+                      </p>
+                    </div>
+
+                    {/* Filter and search bar */}
+                    <div className="flex flex-col sm:flex-row items-center gap-3">
+                      <div className="flex items-center gap-2 border border-slate-200 bg-white px-3 py-1.5 rounded-xl shrink-0">
+                        <Filter className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="text-[10px] font-black text-slate-400 uppercase">Category:</span>
+                        <select
+                          value={donationCategoryFilter}
+                          onChange={(e) => setDonationCategoryFilter(e.target.value)}
+                          className="bg-transparent text-xs font-bold outline-none cursor-pointer"
+                        >
+                          <option value="All">All Categories</option>
+                          <option value="Food">Food</option>
+                          <option value="Clothing">Clothing</option>
+                          <option value="Education">Education</option>
+                          <option value="Healthcare">Healthcare</option>
+                          <option value="Household">Household</option>
+                          <option value="General">General/Other</option>
+                        </select>
+                      </div>
+
+                      <div className="relative w-full sm:w-64">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                        <input
+                          type="text"
+                          placeholder="Search items or donors..."
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          className="w-full pl-9 pr-4 py-2 border border-slate-200 bg-white rounded-xl text-xs outline-none focus:border-amber-500 transition font-bold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Table view */}
+                  <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden shadow-sm">
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left">
+                        <thead>
+                          <tr className="bg-slate-900 text-white text-[10px] uppercase font-black tracking-wider border-b border-slate-100">
+                            <th className="py-4 px-5">ID</th>
+                            <th className="py-4 px-5">Donor Details</th>
+                            <th className="py-4 px-5">Item Details</th>
+                            <th className="py-4 px-5">Quantity (Total / Rem)</th>
+                            <th className="py-4 px-5">Submitted Date</th>
+                            <th className="py-4 px-5">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-150 text-xs font-bold">
+                          {filteredDonations.length > 0 ? (
+                            filteredDonations.map((d) => {
+                              const status =
+                                d.quantity_remaining === 0
+                                  ? "Fully Matched"
+                                  : d.quantity_remaining < d.quantity
+                                  ? "Partially Matched"
+                                  : "Available";
+                              return (
+                                <tr key={d.id} className="hover:bg-slate-50/50 transition">
+                                  <td className="py-3 px-5 text-slate-400">#{d.id}</td>
+                                  <td className="py-3 px-5">
+                                    <div className="flex flex-col gap-0.5">
+                                      <span className="text-slate-900 font-extrabold">{d.donor_name}</span>
+                                      <span className="text-[10px] text-slate-500 font-semibold">{d.donor_email}</span>
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-5">
+                                    <div className="flex items-center gap-3">
+                                      {d.image ? (
+                                        <img src={d.image} alt={d.item_name} className="w-9 h-9 rounded-lg object-cover border border-slate-200" />
+                                      ) : (
+                                        <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-sm">📦</div>
+                                      )}
+                                      <div className="flex flex-col gap-0.5">
+                                        <span className="text-slate-900 font-black">{d.item_name}</span>
+                                        <span className="text-[10px] text-slate-400 font-bold uppercase">{d.category}</span>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-5">
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-slate-800 font-extrabold">{d.quantity}</span>
+                                      <span className="text-slate-300">/</span>
+                                      <span className="text-amber-600 font-black">{d.quantity_remaining}</span>
+                                      <span className="text-[10px] text-slate-400 font-medium">{d.unit}</span>
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-5 text-slate-500">
+                                    {new Date(d.created_at).toLocaleDateString()}
+                                  </td>
+                                  <td className="py-3 px-5">
+                                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                      status === "Fully Matched"
+                                        ? "bg-slate-500/10 text-slate-500 border border-slate-500/20"
+                                        : status === "Partially Matched"
+                                        ? "bg-amber-500/10 text-amber-600 border border-amber-500/20"
+                                        : "bg-emerald-500/10 text-emerald-600 border border-emerald-500/20"
+                                    }`}>
+                                      {status}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          ) : (
+                            <tr>
+                              <td colSpan={6} className="py-12 text-center text-slate-400 font-bold">
+                                No donated items found.
                               </td>
                             </tr>
                           )}

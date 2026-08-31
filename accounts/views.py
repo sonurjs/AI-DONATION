@@ -549,3 +549,34 @@ def admin_update_delivery_status(request, match_id):
         return Response({"success": True, "status": m.status, "message": f"Delivery status updated to {m.status}"})
     except DonationMatch.DoesNotExist:
         return Response({"message": "Delivery not found"}, status=404)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def admin_donations(request):
+    if not request.user.is_staff:
+        return Response({"message": "Forbidden"}, status=403)
+        
+    from donation.models import Donation
+    donations = Donation.objects.select_related('user', 'item').all().order_by('-created_at')
+    
+    data = []
+    for d in donations:
+        donor_name = d.user.get_full_name() or d.user.username if d.user else "Anonymous"
+        image_url = ""
+        if d.image:
+            image_url = request.build_absolute_uri(d.image.url)
+            
+        data.append({
+            "id": d.id,
+            "donor_name": donor_name,
+            "donor_email": d.user.email if d.user else "",
+            "item_name": d.item.name if d.item else "Unknown Item",
+            "category": d.item.category if d.item else "General",
+            "quantity": d.quantity,
+            "quantity_remaining": d.quantity_remaining,
+            "image": image_url,
+            "created_at": d.created_at,
+            "unit": d.item.default_unit if d.item else "unit"
+        })
+    return Response(data)
