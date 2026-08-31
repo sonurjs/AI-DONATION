@@ -2,212 +2,174 @@ import { Link } from "react-router-dom";
 
 function Welcome() {
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#f8fafc]">
-      {/* LEFT SIDE: Portals Login & Registration */}
-      <div className="w-full lg:w-1/2 flex flex-col justify-center items-center p-6 sm:p-10 lg:p-14 bg-white relative z-10">
-        <div className="w-full max-w-xl space-y-6 animate-fadeIn">
-          {/* Logo / Header */}
-          <div className="text-center lg:text-left">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-bold text-[#1b263b] mb-4">
-              <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>AI Donation Management System</span>
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-black text-[#1b263b] tracking-tight">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#f8fafc] font-outfit">
+      {/* LEFT SIDE: Clean Portal Entry */}
+      <div className="w-full lg:w-1/2 flex flex-col justify-between p-8 sm:p-12 lg:p-16 bg-white z-10">
+        {/* Top Brand Bar */}
+        <div className="flex items-center gap-3">
+          <div className="h-11 w-11 rounded-xl bg-[#1b263b] text-white flex items-center justify-center text-xl font-bold shadow-xs">
+            🤝
+          </div>
+          <div>
+            <h1 className="text-xl font-black text-[#1b263b] tracking-tight leading-none">
               DonateBridge
             </h1>
-            <p className="mt-2 text-slate-500 text-xs sm:text-sm font-medium leading-relaxed">
-              Connecting donors with verified NGOs through automated AI matching and transparent humanitarian logistics.
+            <p className="text-[11px] text-slate-400 font-semibold tracking-wide uppercase mt-0.5">
+              Intelligent Resource Distribution
+            </p>
+          </div>
+        </div>
+
+        {/* Center Portal Selection */}
+        <div className="my-8 space-y-6 max-w-lg">
+          <div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+              Select your portal to continue
+            </h2>
+            <p className="text-sm text-slate-500 font-normal mt-1.5 leading-relaxed">
+              Sign in to your account or register a new profile to start donating or requesting resources.
             </p>
           </div>
 
-          {/* Donor and NGO Cards/Buttons */}
-          <div className="grid gap-4 sm:grid-cols-2 pt-2">
-            {/* Donor Option */}
-            <div className="group rounded-2xl border border-slate-200/80 bg-gradient-to-b from-white to-slate-50/80 p-5 flex flex-col justify-between hover:shadow-xl hover:border-slate-300 transition-all duration-300">
+          <div className="grid gap-4 sm:grid-cols-2">
+            {/* Donor Box */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 hover:border-slate-400 hover:shadow-md transition duration-200 flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1b263b] text-white text-lg shadow-sm">
-                    🎁
-                  </div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md">
-                    For Donors
-                  </span>
+                <div className="h-9 w-9 rounded-lg bg-slate-100 flex items-center justify-center text-base mb-3">
+                  🎁
                 </div>
-                <h3 className="text-base font-extrabold text-[#1b263b]">Donor Portal</h3>
-                <p className="mt-1.5 text-xs text-slate-500 font-medium leading-relaxed">
-                  Contribute books, clothing, and food using AI voice or image upload and track live pickups.
+                <h3 className="text-base font-bold text-slate-900">Donors</h3>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Donate unused books, clothes, food, and essentials to verified causes.
                 </p>
               </div>
               <div className="mt-5 space-y-2">
                 <Link
                   to="/login?role=donor"
-                  className="block w-full rounded-xl bg-[#1b263b] hover:bg-[#23304a] text-white py-2.5 text-xs font-bold shadow-sm transition hover:-translate-y-0.5 duration-200 text-center cursor-pointer"
+                  className="block w-full text-center py-2.5 px-4 rounded-xl bg-[#1b263b] hover:bg-[#283852] text-white text-xs font-bold transition cursor-pointer"
                 >
-                  Login as Donor →
+                  Donor Sign In
                 </Link>
                 <Link
                   to="/register?role=donor"
-                  className="block w-full rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 py-2.5 text-xs font-bold transition hover:-translate-y-0.5 duration-200 text-center cursor-pointer"
+                  className="block w-full text-center py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition cursor-pointer"
                 >
-                  Register Donor
+                  Create Account
                 </Link>
               </div>
             </div>
 
-            {/* NGO Option */}
-            <div className="group rounded-2xl border border-slate-200/80 bg-gradient-to-b from-white to-slate-50/80 p-5 flex flex-col justify-between hover:shadow-xl hover:border-amber-200 transition-all duration-300">
+            {/* NGO Box */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 hover:border-amber-400 hover:shadow-md transition duration-200 flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e2b96f] text-[#1b263b] text-lg shadow-sm font-bold">
-                    🏫
-                  </div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-md">
-                    Verified NGOs
-                  </span>
+                <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-800 flex items-center justify-center text-base mb-3">
+                  🏫
                 </div>
-                <h3 className="text-base font-extrabold text-[#1b263b]">NGO Portal</h3>
-                <p className="mt-1.5 text-xs text-slate-500 font-medium leading-relaxed">
-                  Post resource requirements, get automated match recommendations, and fulfill community needs.
+                <h3 className="text-base font-bold text-slate-900">NGOs &amp; Charities</h3>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Submit resource requirements and manage incoming item allocations.
                 </p>
               </div>
               <div className="mt-5 space-y-2">
                 <Link
                   to="/login?role=ngo"
-                  className="block w-full rounded-xl bg-[#e2b96f] hover:bg-[#d9aa53] text-[#1b263b] py-2.5 text-xs font-black shadow-sm transition hover:-translate-y-0.5 duration-200 text-center cursor-pointer"
+                  className="block w-full text-center py-2.5 px-4 rounded-xl bg-[#e2b96f] hover:bg-[#d4a85a] text-slate-950 text-xs font-black transition cursor-pointer"
                 >
-                  Login as NGO →
+                  NGO Sign In
                 </Link>
                 <Link
                   to="/register?role=ngo"
-                  className="block w-full rounded-xl border border-[#e2b96f]/60 bg-white hover:bg-[#e2b96f]/10 text-[#1b263b] py-2.5 text-xs font-bold transition hover:-translate-y-0.5 duration-200 text-center cursor-pointer"
+                  className="block w-full text-center py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition cursor-pointer"
                 >
                   Register Organization
                 </Link>
               </div>
             </div>
           </div>
+        </div>
 
-          {/* Footer Navigation */}
-          <div className="flex flex-col sm:flex-row items-center justify-between pt-4 text-xs font-semibold text-slate-400 border-t border-slate-100 gap-2">
-            <span>© 2026 DonateBridge Platform</span>
-            <Link
-              to="/login?role=admin"
-              className="text-slate-600 hover:text-[#1b263b] hover:underline font-bold transition cursor-pointer flex items-center gap-1"
-            >
-              <span>⚙️</span> System Admin Portal
-            </Link>
-          </div>
+        {/* Bottom Footer Links */}
+        <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2">
+          <span>DonateBridge Platform · 2026</span>
+          <Link
+            to="/login?role=admin"
+            className="text-slate-600 hover:text-slate-900 font-bold transition cursor-pointer"
+          >
+            Staff &amp; Admin Portal →
+          </Link>
         </div>
       </div>
 
-      {/* RIGHT SIDE: Professional AI Showcase Panel */}
-      <div className="hidden lg:flex w-1/2 bg-gradient-to-br from-[#0c1322] via-[#162238] to-[#0f1a2e] relative flex-col justify-between p-12 xl:p-16 select-none border-l border-white/10 overflow-hidden text-white">
-        {/* Subtle Ambient Glows */}
-        <div className="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-[#e2b96f]/10 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 h-96 w-96 rounded-full bg-cyan-500/10 blur-3xl pointer-events-none" />
-
-        {/* Top Header Section */}
-        <div className="relative z-10 space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-extrabold uppercase tracking-widest text-[#e2b96f]">
-            <span>⚡ AI-Powered Allocation</span>
-          </div>
-          <h2 className="text-3xl xl:text-4xl font-black tracking-tight leading-tight bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent">
-            Intelligent Resource Matching &amp; Logistics
+      {/* RIGHT SIDE: Grounded, Professional Editorial Overview */}
+      <div className="hidden lg:flex w-1/2 bg-[#182338] text-white p-12 xl:p-16 flex-col justify-between border-l border-slate-800">
+        {/* Editorial Header */}
+        <div className="space-y-4 max-w-lg">
+          <span className="text-xs font-extrabold tracking-widest text-[#e2b96f] uppercase">
+            Community Resource Logistics
+          </span>
+          <h2 className="text-3xl xl:text-4xl font-extrabold text-white tracking-tight leading-snug">
+            Making item donation direct, transparent, and structured.
           </h2>
-          <p className="text-xs xl:text-sm text-slate-350 font-normal leading-relaxed max-w-lg">
-            Empowering donors and verified social partners with real-time AI matching, computer vision detection, and zero-waste resource routing.
+          <p className="text-sm text-slate-300 font-normal leading-relaxed">
+            A centralized distribution platform bridging individual donors with certified non-profit organizations to ensure essential supplies reach the right hands without delay.
           </p>
         </div>
 
-        {/* Middle Interactive Simulation Card */}
-        <div className="relative z-10 my-6 space-y-3">
-          {/* Glass Card: Live Matching Showcase */}
-          <div className="rounded-2xl border border-white/15 bg-white/[0.04] backdrop-blur-xl p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-400 animate-ping" />
-                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
-                  Live Match Engine
-                </span>
-              </div>
-              <span className="text-[10px] font-bold text-slate-400 bg-white/10 px-2 py-0.5 rounded-md">
-                Proximity Optimized
-              </span>
-            </div>
-
-            {/* Match Pipeline Visual */}
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-              {/* Donor Item Box */}
-              <div className="rounded-xl border border-white/10 bg-white/[0.05] p-3 text-left">
-                <div className="text-[10px] font-bold text-slate-400 uppercase">Donation Intake</div>
-                <div className="text-xs font-black text-white mt-1 truncate">📦 30x Educational Books</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">Voice &amp; AI Verified</div>
-              </div>
-
-              {/* Match Indicator */}
-              <div className="flex flex-col items-center justify-center">
-                <span className="text-[10px] font-black text-[#e2b96f] bg-[#e2b96f]/15 border border-[#e2b96f]/30 px-2 py-0.5 rounded-full">
-                  98.4%
-                </span>
-                <span className="text-slate-400 text-xs mt-0.5">➔</span>
-              </div>
-
-              {/* NGO Need Box */}
-              <div className="rounded-xl border border-white/10 bg-white/[0.05] p-3 text-left">
-                <div className="text-[10px] font-bold text-slate-400 uppercase">Target Need</div>
-                <div className="text-xs font-black text-amber-300 mt-1 truncate">🏫 Asha Learning Center</div>
-                <div className="text-[10px] text-emerald-400 mt-0.5">2.4 km · Matched</div>
-              </div>
-            </div>
-
-            {/* Status Footer */}
-            <div className="flex items-center justify-between text-[11px] pt-1 text-slate-350">
-              <span className="flex items-center gap-1.5">
-                <span className="text-emerald-400 font-bold">✓</span> Automated Pickup Coordinated
-              </span>
-              <span className="text-[10px] text-slate-400 font-mono">ID: #DN-1042</span>
-            </div>
+        {/* Process Steps (How it Works) */}
+        <div className="my-8 space-y-4 max-w-lg">
+          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+            How The Platform Operates
           </div>
 
-          {/* Feature Badges Pill Row */}
-          <div className="grid grid-cols-3 gap-2 text-center text-[11px] font-bold">
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-              <div className="text-base mb-1">🎙️</div>
-              <div className="text-white font-extrabold text-[11px]">Voice Intake</div>
-              <div className="text-[9px] text-slate-400 font-normal">Speech to Item</div>
+          <div className="space-y-3">
+            {/* Step 1 */}
+            <div className="flex items-start gap-4 p-4 rounded-xl bg-white/[0.04] border border-white/10">
+              <span className="text-sm font-black text-[#e2b96f] font-mono shrink-0 pt-0.5">01</span>
+              <div>
+                <h4 className="text-sm font-bold text-white">Item Submission</h4>
+                <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                  Donors log available items—such as textbooks, clothing, and household goods—by voice input or manual form entry.
+                </p>
+              </div>
             </div>
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-              <div className="text-base mb-1">🔍</div>
-              <div className="text-white font-extrabold text-[11px]">AI Vision</div>
-              <div className="text-[9px] text-slate-400 font-normal">Auto Detection</div>
+
+            {/* Step 2 */}
+            <div className="flex items-start gap-4 p-4 rounded-xl bg-white/[0.04] border border-white/10">
+              <span className="text-sm font-black text-[#e2b96f] font-mono shrink-0 pt-0.5">02</span>
+              <div>
+                <h4 className="text-sm font-bold text-white">Intelligent Requirement Pairing</h4>
+                <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                  The matching engine pairs listed supplies with real-time verified wishlist requests from registered NGOs in the region.
+                </p>
+              </div>
             </div>
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
-              <div className="text-base mb-1">🛡️</div>
-              <div className="text-white font-extrabold text-[11px]">Verified NGOs</div>
-              <div className="text-[9px] text-slate-400 font-normal">Cert Validated</div>
+
+            {/* Step 3 */}
+            <div className="flex items-start gap-4 p-4 rounded-xl bg-white/[0.04] border border-white/10">
+              <span className="text-sm font-black text-[#e2b96f] font-mono shrink-0 pt-0.5">03</span>
+              <div>
+                <h4 className="text-sm font-bold text-white">Coordinated Handover &amp; Audit</h4>
+                <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                  Pickups are scheduled directly, with complete milestone tracking from donor dispatch to confirmed NGO receipt.
+                </p>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Bottom Platform Metrics Bar */}
-        <div className="relative z-10 grid grid-cols-3 gap-4 pt-4 border-t border-white/10">
+        {/* Trust & Verification Badges */}
+        <div className="pt-6 border-t border-white/10 grid grid-cols-3 gap-4 text-left max-w-lg">
           <div>
-            <div className="text-2xl font-black text-white">98.4%</div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
-              Match Precision
-            </div>
+            <div className="text-xs font-extrabold text-white">Verified NGOs</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">Registration vetted by administrators</div>
           </div>
           <div>
-            <div className="text-2xl font-black text-[#e2b96f]">100%</div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
-              Verified Partners
-            </div>
+            <div className="text-xs font-extrabold text-white">Direct Handover</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">Zero intermediary storage delays</div>
           </div>
           <div>
-            <div className="text-2xl font-black text-emerald-400">Zero</div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
-              Resource Waste
-            </div>
+            <div className="text-xs font-extrabold text-white">Full Transparency</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">End-to-end status milestones</div>
           </div>
         </div>
       </div>
