@@ -247,15 +247,15 @@ export default function DashboardHeader({
         </div>
 
         {/* Right user identity avatar & actions */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           
           {/* Theme Toggle Button */}
           <button
             onClick={toggleTheme}
-            className="h-10 w-10 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
+            className="h-10 w-10 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 transition-all duration-150 cursor-pointer shadow-2xs"
             title={theme === "light" ? "Switch to Dark Mode" : "Switch to Light Mode"}
           >
-            {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
+            {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
           </button>
 
           {/* Notification Bell with Dropdown */}
@@ -267,24 +267,25 @@ export default function DashboardHeader({
                   fetchNotifications();
                 }
               }}
-              className="h-10 w-10 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer relative"
+              className="h-10 w-10 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 transition-all duration-150 cursor-pointer relative shadow-2xs"
+              title="Notifications"
             >
               <Bell size={18} />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 bg-red-500 text-white font-extrabold text-[9px] h-4.5 min-w-[18px] px-1 rounded-full flex items-center justify-center border border-white">
-                  {unreadCount}
+                <span className="absolute -top-1.5 -right-1.5 bg-rose-500 text-white font-black text-[10px] h-5 min-w-[20px] px-1 rounded-full flex items-center justify-center border-2 border-white dark:border-slate-900 shadow-sm animate-pulse">
+                  {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               )}
             </button>
 
             {/* Dropdown Box */}
             {isOpen && (
-              <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-white border border-slate-200/90 rounded-2xl shadow-xl z-50 overflow-hidden transition-all duration-200">
-                <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-                  <span className="font-bold text-slate-800 text-sm flex items-center gap-2">
+              <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl z-50 overflow-hidden transition-all duration-200">
+                <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-850">
+                  <span className="font-bold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-2">
                     Notifications
                     {unreadCount > 0 && (
-                      <span className="bg-red-500/10 text-red-500 text-[10px] px-2 py-0.5 rounded-full font-black">
+                      <span className="bg-rose-500/10 text-rose-500 dark:bg-rose-500/20 text-[10px] px-2 py-0.5 rounded-full font-black">
                         {unreadCount} New
                       </span>
                     )}
@@ -300,7 +301,7 @@ export default function DashboardHeader({
                 </div>
 
                 {/* Notifications Scroll Area */}
-                <div className="max-h-[350px] overflow-y-auto divide-y divide-slate-50">
+                <div className="max-h-[350px] overflow-y-auto divide-y divide-slate-50 dark:divide-slate-800">
                   {loading ? (
                     <>
                       <SkeletonRow />
@@ -314,11 +315,11 @@ export default function DashboardHeader({
                     </div>
                   ) : notifications.length === 0 ? (
                     <div className="px-5 py-10 text-center flex flex-col items-center justify-center gap-2.5">
-                      <div className="h-10 w-10 rounded-full bg-slate-50 flex items-center justify-center text-slate-400">
+                      <div className="h-10 w-10 rounded-full bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-400">
                         <Bell size={20} />
                       </div>
                       <div>
-                        <p className="text-xs font-black text-slate-800">No new notifications</p>
+                        <p className="text-xs font-black text-slate-800 dark:text-slate-200">No new notifications</p>
                         <p className="text-[11px] text-slate-400 font-bold mt-0.5">You're all caught up.</p>
                       </div>
                     </div>
@@ -327,12 +328,12 @@ export default function DashboardHeader({
                       <div 
                         key={notif.id}
                         onClick={() => handleNotificationClick(notif)}
-                        className={`px-5 py-3.5 flex gap-3 hover:bg-slate-50/65 transition duration-150 cursor-pointer ${
-                          !notif.is_read ? 'bg-[#e2b96f]/5' : ''
+                        className={`px-5 py-3.5 flex gap-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition duration-150 cursor-pointer ${
+                          !notif.is_read ? 'bg-[#e2b96f]/5 dark:bg-[#e2b96f]/10' : ''
                         }`}
                       >
                         <div className={`h-8 w-8 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                          !notif.is_read ? 'bg-white border border-[#e2b96f]/20 shadow-xs' : 'bg-slate-50 border border-slate-100'
+                          !notif.is_read ? 'bg-white dark:bg-slate-800 border border-[#e2b96f]/20 shadow-xs' : 'bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700'
                         }`}>
                           {getIcon(notif.notification_type)}
                         </div>
@@ -348,13 +349,13 @@ export default function DashboardHeader({
                             </span>
                           </div>
                           <p className={`text-xs mt-0.5 leading-relaxed break-words whitespace-pre-line ${
-                            !notif.is_read ? 'text-slate-800 font-bold' : 'text-slate-500 font-medium'
+                            !notif.is_read ? 'text-slate-800 dark:text-slate-200 font-bold' : 'text-slate-500 dark:text-slate-400 font-medium'
                           }`}>
                             {notif.message}
                           </p>
                         </div>
                         {!notif.is_read && (
-                          <div className="h-2 w-2 rounded-full bg-red-500 mt-2 flex-shrink-0" />
+                          <div className="h-2 w-2 rounded-full bg-rose-500 mt-2 flex-shrink-0" />
                         )}
                       </div>
                     ))
@@ -364,14 +365,19 @@ export default function DashboardHeader({
             )}
           </div>
 
+          <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 mx-1 hidden sm:block" />
+
           {/* User Initial Avatar Badge */}
-          <div className="flex items-center gap-3 pl-1">
-            <div className="h-10 w-10 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 flex items-center justify-center text-white font-extrabold text-xs shadow-sm shadow-slate-900/10">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 flex items-center justify-center text-white font-extrabold text-xs shadow-sm">
               {initials}
             </div>
             <div className="hidden sm:block text-left">
-              <div className="text-xs font-black text-slate-800 dark:text-slate-250">{displayUser}</div>
-              <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Active Status</div>
+              <div className="text-xs font-black text-slate-800 dark:text-slate-100 leading-none">{displayUser}</div>
+              <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mt-1 flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block" />
+                <span>Active</span>
+              </div>
             </div>
           </div>
         </div>
