@@ -1909,19 +1909,11 @@ const handleUploadFile = async (event) => {
                                   Schedule Pickup
                                 </button>
                                 <button
-                                  onClick={() => setTrackingMatch(match)}
-                                  className="w-full sm:w-auto rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white px-4 py-2.5 text-xs font-bold transition hover:-translate-y-0.5 duration-200 cursor-pointer flex items-center gap-1.5"
-                                >
-                                  <Truck size={12} /> Track
-                                </button>
-                                <button
                                   onClick={() => handleDeleteMatch(match.id)}
                                   className="w-full sm:w-auto rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-600 px-4 py-2.5 text-xs font-bold transition duration-200 cursor-pointer"
                                 >
                                   Delete Match
                                 </button>
-
-
                               </div>
                             )}
                           </div>
@@ -1997,13 +1989,6 @@ const handleUploadFile = async (event) => {
                             ) : (
                               <span className="text-xs font-bold text-slate-400 mr-2">In Progress</span>
                             )}
-
-                            <button
-                              onClick={() => setTrackingMatch(match)}
-                              className="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white px-4 py-2 text-xs font-bold transition hover:-translate-y-0.5 duration-200 cursor-pointer flex items-center gap-1.5"
-                            >
-                              <Truck size={12} /> Track
-                            </button>
                           </div>
                         </div>
                       </div>

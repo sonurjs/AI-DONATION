@@ -995,6 +995,12 @@ export default function NgoDashboard() {
                         <span className={getStatusStyle(m.status)}>
                           {m.status}
                         </span>
+                        <button
+                          onClick={() => setTrackingMatch(m)}
+                          className="rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white px-2.5 py-1 text-[10px] font-bold shadow-xs transition hover:-translate-y-0.5 duration-150 cursor-pointer flex items-center gap-1"
+                        >
+                          <Truck size={11} /> Track
+                        </button>
                         {m.status === 'Pickup Confirmed' && (
                           <button
                             onClick={() => handleCompleteMatch(m.id)}
