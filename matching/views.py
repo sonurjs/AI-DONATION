@@ -325,12 +325,16 @@ def confirm_pickup(request, match_id):
 @permission_classes([IsAuthenticated])
 def complete_match(request, match_id):
     try:
-        # Both Donor or NGO can mark match as completed
+        # Strictly ensure that ONLY the receiving NGO (or admin staff) can confirm delivery & complete match
         match = DonationMatch.objects.get(id=match_id)
-        if match.donation.user != request.user and match.ngo_request.ngo.user != request.user:
-            return Response({"message": "You do not have permission to complete this match."}, status=status.HTTP_403_FORBIDDEN)
+        if match.ngo_request.ngo.user != request.user and not request.user.is_staff:
+            return Response(
+                {"message": "Only the receiving NGO can confirm receipt and mark this delivery as completed."},
+                status=status.HTTP_403_FORBIDDEN
+            )
     except DonationMatch.DoesNotExist:
         return Response({"message": "Match record not found."}, status=status.HTTP_404_NOT_FOUND)
+
     match.status = "Completed"
     match.save()
 
@@ -343,17 +347,17 @@ def complete_match(request, match_id):
             req.status = "Fulfilled"
             req.save()
 
-    # Trigger notification
+    # Trigger notification to donor and NGO
     try:
         from notifications.services import notify_pickup_completed
-        # We can implement it or let it pass
-    except Exception:
-        pass
+        notify_pickup_completed(match)
+    except Exception as e:
+        print("Notification trigger error on match completion:", e)
 
     return Response(
         {
             "success": True,
-            "message": "Match marked as completed successfully.",
+            "message": "Delivery confirmed and marked as completed successfully by NGO.",
             "match": DonationMatchSerializer(match).data
         },
         status=status.HTTP_200_OK

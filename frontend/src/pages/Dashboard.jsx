@@ -1987,14 +1987,15 @@ const handleUploadFile = async (event) => {
                             </span>
 
                             {match.status === 'Pickup Confirmed' ? (
-                              <button
-                                onClick={() => handleCompleteMatch(match.id)}
-                                className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold shadow transition hover:-translate-y-0.5 duration-200 cursor-pointer"
-                              >
-                                Complete Pickup
-                              </button>
+                              <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
+                                Awaiting NGO Receipt
+                              </span>
+                            ) : match.status === 'Completed' ? (
+                              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl flex items-center gap-1">
+                                <CheckCircle2 size={12} /> Received by NGO
+                              </span>
                             ) : (
-                              <span className="text-xs font-bold text-slate-400 mr-2">Delivered</span>
+                              <span className="text-xs font-bold text-slate-400 mr-2">In Progress</span>
                             )}
 
                             <button
@@ -2299,7 +2300,7 @@ const handleUploadFile = async (event) => {
                     );
                   })()}
 
-                  {/* Step 4: Donation Completed */}
+                  {/* Step 4: NGO Receipt & Completion */}
                   {(() => {
                     const isCompleted = trackingMatch.status === 'Completed';
                     return (
@@ -2315,14 +2316,18 @@ const handleUploadFile = async (event) => {
                         )}
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className={`text-sm ${isCompleted ? textHighlight : 'text-slate-600 font-bold'}`}>Donation Completed</span>
+                            <span className={`text-sm ${isCompleted ? textHighlight : 'text-slate-600 font-bold'}`}>NGO Receipt & Completion</span>
                             {isCompleted ? (
                               <span className="rounded bg-emerald-50 text-emerald-600 border border-emerald-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">Completed</span>
                             ) : (
-                              <span className="rounded bg-slate-50 text-slate-400 border border-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">Pending</span>
+                              <span className="rounded bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">Awaiting NGO</span>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">The donation has been delivered successfully.</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {isCompleted
+                              ? `The receiving NGO has verified and marked this donation as successfully received.`
+                              : `The receiving NGO will confirm receipt upon handover to complete the tracking.`}
+                          </p>
                         </div>
                       </div>
                     );
@@ -2350,15 +2355,16 @@ const handleUploadFile = async (event) => {
               </div>
 
               {trackingMatch.status === 'Pickup Confirmed' && (
-                <div className="mt-6 pt-4 border-t border-slate-100 animate-slideUp">
-                  <button
-                    onClick={async () => {
-                      await handleCompleteMatch(trackingMatch.id);
-                    }}
-                    className="w-full rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white py-3.5 text-xs font-bold shadow-lg transition duration-200 cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    <CheckCircle2 size={16} /> Complete Pickup (Delivered)
-                  </button>
+                <div className="mt-4 pt-2 animate-slideUp">
+                  <div className="w-full rounded-2xl bg-amber-50/80 border border-amber-200/80 p-3.5 text-xs font-medium text-amber-900 flex items-start gap-2.5">
+                    <span className="text-base">⏳</span>
+                    <div>
+                      <span className="font-extrabold block text-amber-900">Awaiting NGO Receipt Confirmation</span>
+                      <span className="text-[11px] text-amber-700/90 leading-tight block mt-0.5">
+                        Pickup is confirmed. The receiving NGO will confirm receipt and complete this donation match upon handover.
+                      </span>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

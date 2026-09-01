@@ -194,3 +194,43 @@ def notify_pickup_confirmed(match_obj):
         related_ngo_request=req,
         related_match=match_obj
     )
+
+
+def notify_pickup_completed(match_obj):
+    donation = match_obj.donation
+    req = match_obj.ngo_request
+    matched_qty = match_obj.matched_quantity
+
+    if not donation.item:
+        return
+
+    item_name = donation.item.name
+    unit = donation.item.default_unit
+    readable_unit = dict(donation.item.UNIT_CHOICES).get(unit, unit)
+    ngo_name = req.ngo.ngo_name
+
+    donor_msg = f"Your donation of {matched_qty} {readable_unit} {item_name} has been received and confirmed by {ngo_name}. Thank you for your contribution!"
+    ngo_msg = f"Delivery confirmed and completed for {matched_qty} {readable_unit} {item_name} from {donation.user.get_full_name() or donation.user.username}."
+
+    # Notify donor
+    Notification.objects.create(
+        recipient=donation.user,
+        notification_type="PICKUP_CONFIRMED",
+        title="Donation Received & Completed",
+        message=donor_msg,
+        related_donation=donation,
+        related_ngo_request=req,
+        related_match=match_obj
+    )
+
+    # Notify NGO
+    Notification.objects.create(
+        recipient=req.ngo.user,
+        notification_type="PICKUP_CONFIRMED",
+        title="Delivery Completed",
+        message=ngo_msg,
+        related_donation=donation,
+        related_ngo_request=req,
+        related_match=match_obj
+    )
+
