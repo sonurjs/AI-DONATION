@@ -29,6 +29,9 @@ urlpatterns = [
     # Notifications
     path('api/notifications/', include('notifications.urls')),
 
+    # Rewards & Gamification
+    path('api/rewards/', include('rewards.urls')),
+
     # Central Item Catalog
     path('api/items/', donation_views.list_items, name='list-items'),
 ]

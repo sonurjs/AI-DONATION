@@ -287,9 +287,11 @@ def confirm_pickup(request, match_id):
     time_scheduled = False
     if pickup_time_str:
         try:
-            # Handle possible datetime parsing format compatibility
             clean_time_str = pickup_time_str.replace("Z", "+00:00")
-            match.pickup_time = timezone.datetime.fromisoformat(clean_time_str)
+            parsed_dt = timezone.datetime.fromisoformat(clean_time_str)
+            if timezone.is_naive(parsed_dt):
+                parsed_dt = timezone.make_aware(parsed_dt)
+            match.pickup_time = parsed_dt
             time_scheduled = True
         except ValueError:
             return Response({"message": "Invalid ISO datetime format for pickup_time."}, status=status.HTTP_400_BAD_REQUEST)
@@ -353,6 +355,13 @@ def complete_match(request, match_id):
         notify_pickup_completed(match)
     except Exception as e:
         print("Notification trigger error on match completion:", e)
+
+    # Award reward points to donor for verified completed delivery
+    try:
+        from rewards.services import award_match_reward
+        award_match_reward(match)
+    except Exception as e:
+        print("Reward award trigger error on match completion:", e)
 
     return Response(
         {

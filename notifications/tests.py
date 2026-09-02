@@ -204,7 +204,7 @@ class NotificationSystemTests(APITestCase):
         # Call confirm_pickup endpoint as donor
         self.client.force_authenticate(user=self.donor_user_1)
         payload = {
-            "pickup_time": "2026-08-18T22:16:00"
+            "pickup_time": "2026-08-18T22:16:00Z"
         }
         response = self.client.post(f"/api/matching/matches/{match.id}/confirm-pickup/", payload, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)

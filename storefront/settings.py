@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'donor',
     'donation',
+    'rewards',
     'rest_framework_simplejwt',
 ]
 

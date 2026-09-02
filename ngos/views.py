@@ -254,11 +254,16 @@ def request_detail(request, pk):
                 ngo_request.status = "Fulfilled"
                 ngo_request.save()
                 
-                # Mark all active/scheduled matches for this request as Completed
+                # Mark all active/scheduled matches for this request as Completed and award rewards
                 active_matches = ngo_request.matches.filter(status__in=["Matched", "Pickup Pending", "Pickup Confirmed"])
                 for match in active_matches:
                     match.status = "Completed"
                     match.save()
+                    try:
+                        from rewards.services import award_match_reward
+                        award_match_reward(match)
+                    except Exception as e:
+                        print("Reward award error in request fulfill:", e)
             return Response({"message": "Request marked as Received/Fulfilled successfully."})
 
         elif new_status and new_status == "Pending":

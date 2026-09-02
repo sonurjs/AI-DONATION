@@ -46,12 +46,19 @@ import {
   Clock,
   Activity,
   Zap,
+  Trophy,
+  Award,
+  Flame,
 } from "lucide-react";
 import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from "recharts";
 import api from "../services/api";
 import DashboardHeader from "../components/DashboardHeader";
 import DashboardSidebar from "../components/DashboardSidebar";
 import { DonationsTable, ProfileCard, Metric, StatCard, InputField, EmptyState } from "../components/DashboardWidgets";
+import GivingHighlightsTicker from "../components/GivingHighlightsTicker";
+import DonorRewardsSection from "../components/DonorRewardsSection";
+import TopDonorsLeaderboard from "../components/TopDonorsLeaderboard";
+import RankUpCelebrationModal from "../components/RankUpCelebrationModal";
 
 
 const UNIT_LABELS = {
@@ -173,7 +180,19 @@ function Dashboard() {
   const [schedPickupLocation, setSchedPickupLocation] = useState("");
   const [trackingMatch, setTrackingMatch] = useState(null);
   const [donationSearch, setDonationSearch] = useState("");
-  const [donationFilter, setDonationFilter] = useState("All");
+  const [unlockedTier, setUnlockedTier] = useState(null);
+
+  useEffect(() => {
+    const checkRankStatus = async () => {
+      try {
+        const res = await api.get("rewards/my-status/");
+        if (res.data?.new_tier_unlocked) {
+          setUnlockedTier(res.data.new_tier_unlocked);
+        }
+      } catch (e) {}
+    };
+    checkRankStatus();
+  }, []);
 
   const triggerToast = (message, type = "success") => {
     setToast({ show: true, message, type });
@@ -764,6 +783,7 @@ function Dashboard() {
 
   const navItems = [
     { key: "dashboard", label: "Dashboard", icon: BarChart3 },
+    { key: "leaderboard", label: "Top Donors & Rewards", icon: Trophy },
     { key: "upload", label: "Upload Donation", icon: Upload },
     { key: "donations", label: "My Donations", icon: Package },
     { key: "matches", label: "Matching", icon: Sparkles },
@@ -978,6 +998,9 @@ const handleUploadFile = async (event) => {
 
       <main className="ml-0 md:ml-[260px] pt-24 px-4 sm:px-10 pb-8 min-h-screen bg-slate-100 transition-all duration-300">
         <div className="mx-auto max-w-7xl space-y-6">
+          {/* Live Horizontal Giving Highlights Ticker */}
+          <GivingHighlightsTicker />
+
           {activeSection === "dashboard" && (
             <div className="space-y-6 animate-fadeIn">
               {/* Top Hero Section */}
@@ -994,6 +1017,13 @@ const handleUploadFile = async (event) => {
                       className="rounded-2xl bg-[#e2b96f] hover:bg-[#d9aa53] text-[#1b263b] px-6 py-3.5 text-sm font-extrabold shadow-lg hover:shadow-xl hover:-translate-y-0.5 transition duration-200 cursor-pointer"
                     >
                       Upload Donation
+                    </button>
+                    <button
+                      onClick={() => setActiveSection("leaderboard")}
+                      className="rounded-2xl bg-white/20 hover:bg-white/30 text-white px-6 py-3.5 text-sm font-extrabold border border-white/30 transition cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Trophy size={16} className="text-[#e2b96f]" />
+                      <span>Leaderboard</span>
                     </button>
                     <button
                       onClick={() => setActiveSection("ngos")}
@@ -1016,6 +1046,9 @@ const handleUploadFile = async (event) => {
                   <AnimatedStatCard key={title} title={title} value={val} icon={icon} color={color} />
                 ))}
               </section>
+
+              {/* Your Impact & Rewards Section */}
+              <DonorRewardsSection onOpenLeaderboard={() => setActiveSection("leaderboard")} />
 
               {/* Bottom: Recent Activity + Quick Actions */}
               <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
@@ -2121,6 +2154,13 @@ const handleUploadFile = async (event) => {
             </section>
           )}
 
+          {activeSection === "leaderboard" && (
+            <div className="space-y-6 animate-fadeIn">
+              <DonorRewardsSection onOpenLeaderboard={null} />
+              <TopDonorsLeaderboard />
+            </div>
+          )}
+
           {activeSection === "settings" && (
             <section className="max-w-2xl rounded-3xl bg-white p-6 shadow-xl shadow-black/5">
               <div className="flex items-center justify-between">
@@ -2357,6 +2397,12 @@ const handleUploadFile = async (event) => {
           </div>
         </div>
       )}
+
+      {/* Rank-Up Celebration Modal */}
+      <RankUpCelebrationModal
+        unlockedTier={unlockedTier}
+        onDismiss={() => setUnlockedTier(null)}
+      />
 
       {/* Professional Toast Popup */}
       {toast.show && (
