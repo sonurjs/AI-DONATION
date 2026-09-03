@@ -204,71 +204,163 @@ function Dashboard() {
   const handleStartVoiceRecognition = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      triggerToast("Web Speech API is not supported in this browser. Please try Chrome or Edge.", "error");
+      triggerToast("Web Speech API is not supported in this browser. Please try Google Chrome or Microsoft Edge.", "error");
       return;
     }
 
     const recognition = new SpeechRecognition();
     recognition.continuous = false;
-    recognition.lang = 'en-US';
+    // Auto-detect Indian English / user locale with fallback
+    recognition.lang = navigator.language || 'en-IN';
     recognition.interimResults = false;
+    recognition.maxAlternatives = 3;
 
     recognition.onstart = () => {
       setIsListening(true);
-      triggerToast("Listening... Speak clearly (e.g. 'I have 10 text books' or '5 blankets')");
+      triggerToast("🎙️ Listening... Speak naturally (e.g. 'I want to donate 5 shirts and 2 shoes' or '10 notebooks')");
     };
 
     recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript.toLowerCase();
+      const transcript = event.results[0][0].transcript;
       console.log("Voice Transcript:", transcript);
 
-      const numberRegex = /(\d+)/;
-      const numMatch = transcript.match(numberRegex);
-      const parsedQty = numMatch ? parseInt(numMatch[1], 10) : 1;
-
-      let itemQuery = transcript
-        .replace(/i have/g, "")
-        .replace(/i want to/g, "")
-        .replace(/donate/g, "")
-        .replace(/and/g, "")
-        .replace(new RegExp(parsedQty, 'g'), "")
-        .replace(/\b(a|an|the|some|of)\b/g, "")
-        .trim();
-
-      let singularQuery = itemQuery;
-      if (itemQuery.endsWith("s") && itemQuery.length > 3) {
-        singularQuery = itemQuery.slice(0, -1);
-      }
-
-      console.log("Parsed query keyword:", itemQuery, "singular:", singularQuery);
-
-      let matchedItem = null;
-      if (itemsList && itemsList.length > 0) {
-        matchedItem = itemsList.find(catItem => 
-          catItem.name.toLowerCase().includes(itemQuery) || 
-          itemQuery.includes(catItem.name.toLowerCase()) ||
-          catItem.name.toLowerCase().includes(singularQuery) || 
-          singularQuery.includes(catItem.name.toLowerCase())
-        );
-      }
-
-      const newItem = {
-        id: `voice-${Date.now()}`,
-        itemId: matchedItem ? String(matchedItem.id) : "",
-        itemName: matchedItem ? matchedItem.name : (itemQuery || "Spoken Item"),
-        category: matchedItem ? matchedItem.category : "Clothing",
-        quantity: String(parsedQty),
-        confidence: 0.95,
-        notes: `Added via Voice: "${transcript}"`
+      const NUMBER_WORDS = {
+        "zero": 0, "a": 1, "an": 1, "one": 1, "single": 1,
+        "two": 2, "pair": 2, "couple": 2, "three": 3,
+        "four": 4, "five": 5, "six": 6, "seven": 7,
+        "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+        "twelve": 12, "dozen": 12, "thirteen": 13, "fourteen": 14,
+        "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+        "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
+        "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
+        "ninety": 90, "hundred": 100
       };
 
-      setDetectedItemsList(current => [...current, newItem]);
-      triggerToast(`Detected: ${parsedQty}x "${newItem.itemName}"!`);
+      const SYNONYM_MAP = {
+        "tshirt": "T-Shirt", "t-shirt": "T-Shirt", "tshirts": "T-Shirt", "tee": "T-Shirt", "tees": "T-Shirt",
+        "shirt": "Shirt", "shirts": "Shirt", "formal shirt": "Shirt",
+        "pant": "Pants", "pants": "Pants", "jean": "Jeans", "jeans": "Jeans", "trouser": "Trousers", "trousers": "Trousers",
+        "dress": "Dress", "dresses": "Dress", "frock": "Dress", "saree": "Saree", "sari": "Saree", "sarees": "Saree",
+        "jacket": "Jacket", "jackets": "Jacket", "sweater": "Sweater", "sweaters": "Sweater", "hoodie": "Sweater", "coat": "Coat", "coats": "Coat",
+        "blanket": "Blanket", "blankets": "Blanket", "bedsheet": "Blanket", "bedsheets": "Blanket", "quilt": "Blanket", "quilts": "Blanket", "pillow": "Blanket",
+        "book": "Book", "books": "Book", "novel": "Book", "novels": "Book",
+        "notebook": "Notebook", "notebooks": "Notebook", "notes": "Notebook", "copy": "Notebook", "copies": "Notebook",
+        "textbook": "Textbook", "textbooks": "Textbook", "text book": "Textbook", "text books": "Textbook",
+        "pen": "Pen", "pens": "Pen", "pencil": "Pencil", "pencils": "Pencil",
+        "bag": "School Bag", "bags": "School Bag", "schoolbag": "School Bag", "school bag": "School Bag", "school bags": "School Bag", "backpack": "Backpack", "backpacks": "Backpack",
+        "handbag": "Handbag", "handbags": "Handbag", "purse": "Handbag", "wallet": "Wallet", "wallets": "Wallet",
+        "stationery": "School Stationery", "stationeries": "School Stationery",
+        "shoe": "Shoes", "shoes": "Shoes", "sneaker": "Shoes", "sneakers": "Shoes", "boot": "Shoes", "boots": "Shoes", "footwear": "Shoes",
+        "slipper": "Slippers", "slippers": "Slippers", "chappal": "Slippers", "chappals": "Slippers", "flipflop": "Slippers", "flipflops": "Slippers",
+        "sandal": "Sandals", "sandals": "Sandals",
+        "rice": "Rice", "chawal": "Rice", "wheat": "Wheat", "gehu": "Wheat", "flour": "Flour", "atta": "Flour",
+        "dal": "Dal / Pulses", "dhal": "Dal / Pulses", "pulse": "Dal / Pulses", "pulses": "Pulses", "lentils": "Dal / Pulses",
+        "oil": "Cooking Oil", "cooking oil": "Cooking Oil", "mustard oil": "Cooking Oil", "sunflower oil": "Cooking Oil",
+        "sugar": "Sugar", "grocery": "Groceries", "groceries": "Groceries",
+        "milk": "Milk", "biscuit": "Biscuits", "biscuits": "Biscuits", "cookies": "Biscuits",
+        "medicine": "Medicine", "medicines": "Medicine", "pills": "Medicine", "medical tablet": "Medicine", "syrup": "Medicine",
+        "first aid": "First Aid Kit", "first aid kit": "First Aid Kit", "firstaid": "First Aid Kit", "bandage": "First Aid Kit", "bandages": "First Aid Kit",
+        "toothbrush": "Toothbrush", "toothbrushes": "Toothbrush", "paste": "Toothbrush", "sanitary pad": "Sanitary Pads", "sanitary pads": "Sanitary Pads", "pads": "Sanitary Pads",
+        "laptop": "Laptop", "laptops": "Laptop", "computer": "Desktop Computer", "desktop": "Desktop Computer", "pc": "Desktop Computer",
+        "mobile": "Mobile Phone", "phone": "Mobile Phone", "smartphone": "Mobile Phone", "tablet": "Tablet", "ipad": "Tablet",
+        "utensil": "Utensils", "utensils": "Utensils", "plate": "Utensils", "plates": "Utensils", "bottle": "Water Bottle", "water bottle": "Water Bottle", "bottles": "Water Bottle",
+        "furniture": "Furniture", "chair": "Furniture", "table": "Furniture"
+      };
+
+      let clean = transcript.toLowerCase()
+        .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      // Split into separate item clauses by connectors: " and ", " plus ", " also ", " with ", " as well as "
+      const clauses = clean.split(/\s+(?:and|plus|also|with|as well as)\s+/);
+      const parsedItems = [];
+
+      for (const rawClause of clauses) {
+        let clause = rawClause
+          .replace(/\b(?:i want to|i would like to|i have got|i have|i want|want to|can i|please|donate|donating|give|giving|share|sharing|offering|offer|some|any|items|units|pack|packets|packet|boxes|box|pieces|piece|pairs|pair|kg|kilos|litres|litre)\b/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+        if (!clause) continue;
+
+        // Extract quantity (digit or number word)
+        let qty = 1;
+        const tokens = clause.split(" ");
+        const remainingTokens = [];
+
+        for (let i = 0; i < tokens.length; i++) {
+          const t = tokens[i];
+          if (/^\d+$/.test(t)) {
+            qty = parseInt(t, 10);
+          } else if (NUMBER_WORDS[t] !== undefined) {
+            qty = NUMBER_WORDS[t];
+          } else {
+            remainingTokens.push(t);
+          }
+        }
+
+        const itemPhrase = remainingTokens.join(" ").trim();
+        if (!itemPhrase) continue;
+
+        // Try finding match in synonym map
+        let matchedItemName = SYNONYM_MAP[itemPhrase] || null;
+
+        if (!matchedItemName) {
+          for (const [syn, target] of Object.entries(SYNONYM_MAP)) {
+            if (itemPhrase === syn || itemPhrase.includes(syn) || syn.includes(itemPhrase)) {
+              matchedItemName = target;
+              break;
+            }
+          }
+        }
+
+        let catalogItem = null;
+        if (itemsList && itemsList.length > 0) {
+          if (matchedItemName) {
+            catalogItem = itemsList.find(i => i.name.toLowerCase() === matchedItemName.toLowerCase());
+          }
+          if (!catalogItem) {
+            catalogItem = itemsList.find(i => 
+              i.name.toLowerCase() === itemPhrase ||
+              i.name.toLowerCase().includes(itemPhrase) || 
+              itemPhrase.includes(i.name.toLowerCase())
+            );
+          }
+        }
+
+        const finalName = catalogItem ? catalogItem.name : (matchedItemName || (itemPhrase.charAt(0).toUpperCase() + itemPhrase.slice(1)));
+        const finalCategory = catalogItem ? catalogItem.category : "General";
+
+        parsedItems.push({
+          id: `voice-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+          itemId: catalogItem ? String(catalogItem.id) : "",
+          itemName: finalName,
+          category: finalCategory,
+          quantity: String(qty > 0 ? qty : 1),
+          confidence: 0.98,
+          notes: `Added via Voice: "${rawClause.trim()}"`
+        });
+      }
+
+      if (parsedItems.length > 0) {
+        setDetectedItemsList(current => [...current, ...parsedItems]);
+        const summary = parsedItems.map(p => `${p.quantity}x ${p.itemName}`).join(", ");
+        triggerToast(`✨ Voice Detected: ${summary}!`);
+      } else {
+        triggerToast(`Heard: "${transcript}". Please try specifying an item name.`, "error");
+      }
     };
 
     recognition.onerror = (event) => {
       console.error("Speech Recognition Error:", event.error);
-      triggerToast(`Voice detection error: ${event.error}`, "error");
+      if (event.error === "not-allowed") {
+        triggerToast("Microphone access blocked. Please allow microphone permission in browser settings.", "error");
+      } else if (event.error === "no-speech") {
+        triggerToast("No speech detected. Please speak closer to your microphone.", "error");
+      } else {
+        triggerToast(`Voice detection error: ${event.error}`, "error");
+      }
     };
 
     recognition.onend = () => {
