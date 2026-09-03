@@ -22,6 +22,18 @@ import {
 } from "lucide-react";
 import api from "../services/api";
 
+const CATEGORY_ICONS = {
+  Clothing: "👕",
+  Education: "📚",
+  Food: "🍚",
+  Healthcare: "💊",
+  Footwear: "👟",
+  Accessories: "🎒",
+  Electronics: "💻",
+  Household: "🏠",
+  General: "📦",
+};
+
 export default function AdminDashboard() {
   const token = localStorage.getItem("token");
   const userType = localStorage.getItem("user_type") || "";
@@ -1004,11 +1016,9 @@ export default function AdminDashboard() {
                                   </td>
                                   <td className="py-3 px-5">
                                     <div className="flex items-center gap-3">
-                                      {d.image ? (
-                                        <img src={d.image} alt={d.item_name} className="w-9 h-9 rounded-lg object-cover border border-slate-200" />
-                                      ) : (
-                                        <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-sm">📦</div>
-                                      )}
+                                      <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200/80 flex items-center justify-center text-base shrink-0 shadow-xs">
+                                        {CATEGORY_ICONS[d.category] || "📦"}
+                                      </div>
                                       <div className="flex flex-col gap-0.5">
                                         <span className="text-slate-900 font-black">{d.item_name}</span>
                                         <span className="text-[10px] text-slate-400 font-bold uppercase">{d.category}</span>
