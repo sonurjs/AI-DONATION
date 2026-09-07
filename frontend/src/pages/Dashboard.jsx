@@ -180,6 +180,7 @@ function Dashboard() {
   const [schedPickupLocation, setSchedPickupLocation] = useState("");
   const [trackingMatch, setTrackingMatch] = useState(null);
   const [donationSearch, setDonationSearch] = useState("");
+  const [donationFilter, setDonationFilter] = useState("All");
   const [unlockedTier, setUnlockedTier] = useState(null);
 
   useEffect(() => {
@@ -1679,7 +1680,7 @@ const handleUploadFile = async (event) => {
                   const remaining = parseInt(d.quantity_remaining, 10) || 0;
                   const status = remaining === 0 ? "FULLY MATCHED" : remaining === original ? "AVAILABLE" : "PARTIALLY MATCHED";
                   const matchesSearch = !donationSearch || (d.item_name || "").toLowerCase().includes(donationSearch.toLowerCase());
-                  const matchesFilter = donationFilter === "All" || donationFilter.toUpperCase() === status;
+                  const matchesFilter = !donationFilter || donationFilter === "All" || (donationFilter && donationFilter.toUpperCase() === status);
                   return matchesSearch && matchesFilter;
                 });
                 if (filtered.length === 0) return (
